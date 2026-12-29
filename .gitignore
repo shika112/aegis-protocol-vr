@@ -1,0 +1,9 @@
+# Godot 4 generated & large binary build artifacts
+.godot/
+android/
+addons/godotopenxrvendors/
+build/*.apk
+build/screenshots/
+*.import
+*.uid
+export_presets.cfg
