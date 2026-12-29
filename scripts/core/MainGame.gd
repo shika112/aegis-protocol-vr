@@ -124,6 +124,8 @@ func _refresh_hub_ui() -> void:
 	HoloUI.set_button_text(_hub_refs["diff_btn"], "行动难度: " + GameData.get_difficulty_name())
 	var r_mode := str(GameData.settings.get("reload_mode", "realistic"))
 	HoloUI.set_button_text(_hub_refs["reload_btn"], "换弹模式: " + ("拟真手动抓匣" if r_mode == "realistic" else "一键战术快换"))
+	if _hub_refs.has("res_btn"):
+		HoloUI.set_button_text(_hub_refs["res_btn"], "VR 渲染画质: " + player.get_render_scale_label() + " [点击切换]")
 
 	var wpn_lbl: Label3D = _hub_refs["wpn_status_lbl"]
 	wpn_lbl.text = str(wspec["desc"])
@@ -154,6 +156,10 @@ func _hub_cycle_difficulty() -> void:
 func _hub_toggle_reload_mode() -> void:
 	var nxt := "quick" if str(GameData.settings.get("reload_mode", "realistic")) == "realistic" else "realistic"
 	GameData.update_setting("reload_mode", nxt)
+
+func _hub_cycle_resolution() -> void:
+	player.cycle_render_scale()
+	_refresh_hub_ui()
 
 func _hub_select_weapon(wid: String) -> void:
 	player.switch_primary_weapon_model(wid)

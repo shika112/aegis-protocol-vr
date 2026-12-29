@@ -25,6 +25,15 @@ func _ready() -> void:
 	var player: VRPlayerRig = main.player
 	_assert(player != null and is_instance_valid(player.primary_weapon), "VRPlayerRig and weapons initialized")
 
+	# 0. Regression Tests for PICO 4 OpenXR 1.0 Controller Tracking & Native 2160p Resolution
+	_assert(player.left_controller.pose == &"aim" and player.right_controller.pose == &"aim", "Both XRController3D nodes use valid Godot OpenXR tracker pose &'aim'")
+	var am_path := str(ProjectSettings.get_setting("xr/openxr/default_action_map"))
+	_assert(am_path == "res://openxr_action_map.tres", "Project explicitly binds clean OpenXR 1.0 action map")
+	var am_txt := FileAccess.get_file_as_string(am_path)
+	_assert(not ("grip_surface" in am_txt) and not ("palm_pose" in am_txt), "Action map is 100% free of OpenXR 1.1 palm_pose/grip_surface paths rejected by PICO OS")
+	_assert(int(ProjectSettings.get_setting("xr/openxr/foveation_level")) == 0, "Peripheral foveation pixelation disabled (foveation_level = 0)")
+	_assert(float(GameData.settings.get("render_scale", 1.0)) >= 1.44, "Default render_scale set to >= 1.45x native PICO 4 2180x2180 resolution")
+
 	# 1. Test Meta Upgrades & Weapon Switching in Hub
 	GameData.aegis_cores = 500
 	var bought := GameData.try_purchase_meta_upgrade("mag_capacity")

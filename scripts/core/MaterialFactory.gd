@@ -8,75 +8,80 @@ func _ready() -> void:
 	_build_procedural_textures()
 
 func _build_procedural_textures() -> void:
-	# 1. Lab Floor Grid + Normal Map (128x128 seamless industrial tiles with bolts)
-	var sz := 128
+	# 1. High-Definition Lab Floor Grid + Normal Map (256x256 crisp industrial tiles with rivets)
+	var sz := 256
 	var floor_alb := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	var floor_h := PackedFloat32Array()
 	floor_h.resize(sz * sz)
 
 	for y in range(sz):
 		for x in range(sz):
-			var border := (x < 2 or x >= sz - 2 or y < 2 or y >= sz - 2)
-			var sub_border := (x == 64 or y == 64)
-			var hex_checker := (((x / 8) + (y / 8)) % 2 == 0)
-			var base_v := 0.17 if hex_checker else 0.155
-			var h := 0.55 if hex_checker else 0.48
+			var border := (x < 3 or x >= sz - 3 or y < 3 or y >= sz - 3)
+			var sub_border := (absi(x - 128) <= 1 or absi(y - 128) <= 1)
+			var hex_checker := (((x / 16) + (y / 16)) % 2 == 0)
+			var micro_tread := (((x + y) % 8) < 2) and hex_checker
+			var base_v := 0.178 if hex_checker else 0.156
+			if micro_tread:
+				base_v += 0.014
+			var h := 0.58 if hex_checker else 0.48
 
 			if border:
-				base_v = 0.08
-				h = 0.12
+				base_v = 0.075
+				h = 0.10
 			elif sub_border:
-				base_v = 0.11
-				h = 0.25
+				base_v = 0.105
+				h = 0.24
 
-			# Corner bolts
-			for bx in [10, 54, 74, 118]:
-				for by in [10, 54, 74, 118]:
-					var d := Vector2(x - bx, y - by).length()
-					if d < 3.2:
-						base_v = 0.26
-						h = 0.85
+			# Precision corner bolts
+			for bx in [18, 110, 146, 238]:
+				if absi(x - bx) <= 6:
+					for by in [18, 110, 146, 238]:
+						if absi(y - by) <= 6:
+							var d := Vector2(x - bx, y - by).length()
+							if d < 5.2:
+								base_v = 0.28 if d < 3.8 else 0.11
+								h = 0.88 if d < 3.8 else 0.22
 
 			floor_alb.set_pixel(x, y, Color(base_v * 0.92, base_v * 0.98, base_v * 1.08, 1.0))
 			floor_h[y * sz + x] = h
 
 	floor_alb.generate_mipmaps()
 	_textures["floor_albedo"] = ImageTexture.create_from_image(floor_alb)
-	_textures["floor_normal"] = _height_to_normal_tex(floor_h, sz, 2.2)
+	_textures["floor_normal"] = _height_to_normal_tex(floor_h, sz, 2.4)
 
-	# 2. Modular Lab Wall Panel + Normal Map
+	# 2. Modular Lab Wall Panel + Normal Map (256x256 razor-sharp bevels)
 	var wall_alb := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	var wall_h := PackedFloat32Array()
 	wall_h.resize(sz * sz)
 	for y in range(sz):
 		for x in range(sz):
-			var seam_v := (x < 2 or x >= sz - 2)
-			var seam_h := (y < 2 or y >= sz - 2 or y == 32 or y == 96)
-			var rib := (y > 46 and y < 82 and (y % 8 < 3))
-			var v := 0.72
-			var h := 0.55
+			var seam_v := (x < 3 or x >= sz - 3)
+			var seam_h := (y < 3 or y >= sz - 3 or absi(y - 64) <= 1 or absi(y - 192) <= 1)
+			var rib := (y > 92 and y < 164 and (y % 16 < 5))
+			var v := 0.74
+			var h := 0.56
 			if seam_v or seam_h:
-				v = 0.36
-				h = 0.12
+				v = 0.34
+				h = 0.10
 			elif rib:
-				v = 0.64
-				h = 0.38
+				v = 0.63
+				h = 0.36
 			wall_alb.set_pixel(x, y, Color(v * 0.94, v * 0.97, v * 1.02, 1.0))
 			wall_h[y * sz + x] = h
 
 	wall_alb.generate_mipmaps()
 	_textures["wall_albedo"] = ImageTexture.create_from_image(wall_alb)
-	_textures["wall_normal"] = _height_to_normal_tex(wall_h, sz, 2.4)
+	_textures["wall_normal"] = _height_to_normal_tex(wall_h, sz, 2.6)
 
-	# 3. Industrial Hazard Diagonal Stripes
-	var haz := Image.create(64, 64, false, Image.FORMAT_RGBA8)
-	for y in range(64):
-		for x in range(64):
-			var stripe := ((x + y) / 8) % 2 == 0
+	# 3. Crisp 128x128 Industrial Hazard Diagonal Stripes
+	var haz := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for y in range(128):
+		for x in range(128):
+			var stripe := ((x + y) / 16) % 2 == 0
 			if stripe:
-				haz.set_pixel(x, y, Color(0.95, 0.58, 0.10, 1.0))
+				haz.set_pixel(x, y, Color(0.96, 0.58, 0.09, 1.0))
 			else:
-				haz.set_pixel(x, y, Color(0.10, 0.11, 0.13, 1.0))
+				haz.set_pixel(x, y, Color(0.09, 0.10, 0.12, 1.0))
 	haz.generate_mipmaps()
 	_textures["hazard_albedo"] = ImageTexture.create_from_image(haz)
 
@@ -89,17 +94,17 @@ func _build_procedural_textures() -> void:
 			var d1 := sin(float(x + y) * 0.785)
 			var d2 := sin(float(x - y) * 0.785)
 			gun_h[y * gsz + x] = 0.5 + 0.25 * d1 * d2
-	_textures["gun_normal"] = _height_to_normal_tex(gun_h, gsz, 1.35)
+	_textures["gun_normal"] = _height_to_normal_tex(gun_h, gsz, 1.45)
 
-	# 5. Hexagonal Energy Shield Grid
-	var ssz := 64
+	# 5. Sharp 128x128 Hexagonal Energy Shield Grid
+	var ssz := 128
 	var sh_img := Image.create(ssz, ssz, false, Image.FORMAT_RGBA8)
 	for y in range(ssz):
 		for x in range(ssz):
-			var gx := absf(fmod(float(x), 16.0) - 8.0)
-			var gy := absf(fmod(float(y + ((x / 16) % 2) * 8), 16.0) - 8.0)
+			var gx := absf(fmod(float(x), 32.0) - 16.0)
+			var gy := absf(fmod(float(y + ((x / 32) % 2) * 16), 32.0) - 16.0)
 			var edge := maxf(gx, gy * 0.866 + gx * 0.5)
-			var alpha := 0.82 if edge > 6.3 else 0.22
+			var alpha := 0.86 if edge > 13.0 else 0.20
 			sh_img.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
 	sh_img.generate_mipmaps()
 	_textures["shield_grid"] = ImageTexture.create_from_image(sh_img)
@@ -124,11 +129,12 @@ func mat_lab_floor(tint: Color = Color(1, 1, 1, 1), uv_scale: Vector3 = Vector3(
 	if _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.albedo_color = tint
 	m.albedo_texture = _textures.get("floor_albedo")
 	m.normal_enabled = true
 	m.normal_texture = _textures.get("floor_normal")
-	m.normal_scale = 0.85
+	m.normal_scale = 0.90
 	m.metallic = 0.35
 	m.roughness = 0.42
 	m.uv1_scale = uv_scale
@@ -140,11 +146,12 @@ func mat_lab_wall(tint: Color = Color(0.82, 0.86, 0.92), uv_scale: Vector3 = Vec
 	if _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.albedo_color = tint
 	m.albedo_texture = _textures.get("wall_albedo")
 	m.normal_enabled = true
 	m.normal_texture = _textures.get("wall_normal")
-	m.normal_scale = 0.9
+	m.normal_scale = 0.95
 	m.metallic = 0.25
 	m.roughness = 0.48
 	m.uv1_scale = uv_scale
@@ -156,6 +163,7 @@ func mat_dark_armor(tint: Color = Color(0.16, 0.19, 0.24)) -> StandardMaterial3D
 	if _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.albedo_color = tint
 	m.normal_enabled = true
 	m.normal_texture = _textures.get("wall_normal")
@@ -171,6 +179,7 @@ func mat_hazard(uv_scale: Vector3 = Vector3(4, 1, 1)) -> StandardMaterial3D:
 	if _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.albedo_texture = _textures.get("hazard_albedo")
 	m.metallic = 0.15
 	m.roughness = 0.52

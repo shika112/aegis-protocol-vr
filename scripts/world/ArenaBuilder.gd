@@ -37,13 +37,14 @@ static func build_hub_facility(parent: Node3D, main_ctrl: Node) -> Dictionary:
 	WeaponMeshBuilder._add_box(root, Vector3(0.08, 3.5, 0.12), gate_pos + Vector3(1.82, 1.9, -0.4), MaterialFactory.mat_neon(Color(0.20, 0.90, 1.0), 2.8))
 	WeaponMeshBuilder._add_box(root, Vector3(3.7, 0.08, 0.12), gate_pos + Vector3(0, 3.68, -0.4), MaterialFactory.mat_neon(Color(0.20, 0.90, 1.0), 2.8))
 
-	var deploy_panel := HoloUI.make_panel_frame(root, Vector2(2.75, 1.55), Vector3(0, 2.05, -8.8), Color(0.22, 0.88, 1.0), 0.90)
-	HoloUI.make_label(deploy_panel, "AEGIS PROTOCOL : BREACH | 神盾协议：突入", Vector3(0, 0.56, 0.015), 34, Color(0.32, 0.94, 1.0))
-	var briefing_lbl := HoloUI.make_label(deploy_panel, "", Vector3(0, 0.22, 0.015), 23, Color(0.90, 0.95, 1.0))
+	var deploy_panel := HoloUI.make_panel_frame(root, Vector2(2.85, 1.72), Vector3(0, 1.88, -8.6), Color(0.22, 0.88, 1.0), 0.92)
+	HoloUI.make_label(deploy_panel, "AEGIS PROTOCOL : BREACH | 神盾协议：突入", Vector3(0, 0.64, 0.016), 34, Color(0.32, 0.95, 1.0))
+	var briefing_lbl := HoloUI.make_label(deploy_panel, "", Vector3(0, 0.31, 0.016), 23, Color(0.92, 0.97, 1.0))
 
-	var diff_btn := HoloUI.make_button(deploy_panel, Vector2(1.15, 0.18), Vector3(-0.64, -0.18, 0.015), "", Callable(main_ctrl, "_hub_cycle_difficulty"), Color(1.0, 0.65, 0.20), 23)
-	var reload_btn := HoloUI.make_button(deploy_panel, Vector2(1.15, 0.18), Vector3(0.64, -0.18, 0.015), "", Callable(main_ctrl, "_hub_toggle_reload_mode"), Color(0.35, 0.88, 1.0), 23)
-	HoloUI.make_button(deploy_panel, Vector2(2.25, 0.26), Vector3(0, -0.50, 0.015), "▶ 立即开始突入行动 [START BREACH RUN]", Callable(main_ctrl, "start_breach_run"), Color(0.22, 0.98, 0.56), 30)
+	var diff_btn := HoloUI.make_button(deploy_panel, Vector2(1.22, 0.18), Vector3(-0.66, -0.04, 0.015), "", Callable(main_ctrl, "_hub_cycle_difficulty"), Color(1.0, 0.65, 0.20), 22)
+	var reload_btn := HoloUI.make_button(deploy_panel, Vector2(1.22, 0.18), Vector3(0.66, -0.04, 0.015), "", Callable(main_ctrl, "_hub_toggle_reload_mode"), Color(0.35, 0.88, 1.0), 22)
+	var res_btn := HoloUI.make_button(deploy_panel, Vector2(2.54, 0.18), Vector3(0, -0.27, 0.015), "", Callable(main_ctrl, "_hub_cycle_resolution"), Color(0.25, 0.96, 0.75), 22)
+	HoloUI.make_button(deploy_panel, Vector2(2.54, 0.27), Vector3(0, -0.56, 0.015), "▶ 立即开始突入行动 [START BREACH RUN]", Callable(main_ctrl, "start_breach_run"), Color(0.22, 0.98, 0.56), 30)
 
 	# 3. WEST WING: Armory Weapon Rack & Permanent Tech Upgrade Terminal (X = -5.8)
 	var armory_pos := Vector3(-5.8, 0.0, -2.2)
@@ -130,11 +131,12 @@ static func build_hub_facility(parent: Node3D, main_ctrl: Node) -> Dictionary:
 
 	return {
 		"root": root,
-		"spawn_pos": Vector3(0.0, 0.05, -2.0),
+		"spawn_pos": Vector3(0.0, 0.05, -5.0),
 		"spawn_yaw": 0.0,
 		"briefing_lbl": briefing_lbl,
 		"diff_btn": diff_btn,
 		"reload_btn": reload_btn,
+		"res_btn": res_btn,
 		"wpn_status_lbl": wpn_status_lbl,
 		"wpn_btns": wpn_btns,
 		"cores_lbl": cores_lbl,

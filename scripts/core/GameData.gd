@@ -250,6 +250,7 @@ var settings := {
 	"comfort_vignette": true,
 	"laser_sight": true,
 	"difficulty": 1,               # 1: Standard, 2: Veteran, 3: Overkill
+	"render_scale": 1.45,          # 1.0: 1504p, 1.25: 1880p, 1.45: 2180p Native Pico 4, 1.60: 2406p Supersampled
 	"player_height_offset": 0.0,
 	"master_volume": 0.9
 }

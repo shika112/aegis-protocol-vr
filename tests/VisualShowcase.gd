@@ -19,10 +19,10 @@ func _ready() -> void:
 	GameData.best_score = 12850
 	main._refresh_hub_ui()
 
-	# 1. Shot 01: Aegis Command Hub Overview & Breach Deployment Portal
+	# 1. Shot 01: Aegis Command Hub Overview & Breach Deployment Portal (ergonomic 3.6m VR distance)
 	player.switch_primary_weapon_model("carbine")
-	player.teleport_player_to(Vector3(0.0, 0.05, -2.2), 0.0)
-	player.xr_camera.rotation = Vector3(deg_to_rad(-2.0), 0.0, 0.0)
+	player.teleport_player_to(Vector3(0.0, 0.05, -5.0), 0.0)
+	player.xr_camera.rotation = Vector3(deg_to_rad(-1.5), 0.0, 0.0)
 	await _settle_and_capture("01_hub_breach_portal.png", 8)
 
 	# 2. Shot 02: Armory Weapon Bench & Permanent Tech Upgrade Holo-Station

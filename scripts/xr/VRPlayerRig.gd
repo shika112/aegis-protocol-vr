@@ -1,12 +1,7 @@
 class_name VRPlayerRig
 extends CharacterBody3D
 ## Pico 4 OpenXR 6DoF Player Rig with seamless Desktop FPS Simulator fallback.
-## Features:
-## - 90Hz/72Hz Pico 4 OpenXR display refresh synchronization
-## - Dominant/off-hand dynamic assignment, armored VR glove visuals, haptic feedback pulses
-## - Two-handed foregrip weapon stabilization, waist ammo pouch, hip pistol holster, chest grenade rig
-## - Left-wrist holographic biometric HUD + floating tactical settings & comfort menu
-## - Smooth locomotion, parabolic teleportation, snap/smooth turning, comfort vignette, physical head-dodge hitbox
+## Tuned specifically for PICO 4 (OpenXR 1.0, 2180x2180 @ 1.45x native render scale, zero foveation blur, 90Hz/72Hz).
 
 signal player_died
 signal menu_toggled(is_open: bool)
@@ -58,8 +53,9 @@ var wrist_info_label: Label3D
 var floating_menu_root: Node3D
 var _menu_buttons := {}
 
-# UI Laser Pointer
+# Dual-capable UI Laser Pointer (always visible in Hub / Menus so players immediately see & aim with their hands!)
 var ui_laser_beam: MeshInstance3D
+var ui_laser_mat: StandardMaterial3D
 var ui_laser_cursor: MeshInstance3D
 var _hovered_button: Area3D = null
 
@@ -88,6 +84,7 @@ var _dom_by_prev: bool = false
 var _dom_stick_click_prev: bool = false
 var _off_grip_prev: bool = false
 var _off_trig_prev: bool = false
+var _off_ax_prev: bool = false
 var _off_by_prev: bool = false
 var _menu_btn_prev: bool = false
 var _dom_trig_click_prev: bool = false
@@ -149,7 +146,7 @@ func _build_rig_hierarchy() -> void:
 	vignette_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	xr_camera.add_child(vignette_quad)
 
-	# Physical Head & Upper Chest Hitbox (follows real VR head movements for leaning/ducking behind cover!)
+	# Physical Head & Upper Chest Hitbox
 	head_hitbox = Area3D.new()
 	head_hitbox.name = "PlayerHeadHitbox"
 	head_hitbox.collision_layer = (1 << 7) # Layer 8: PlayerHead
@@ -165,18 +162,20 @@ func _build_rig_hierarchy() -> void:
 	xr_camera.add_child(head_hitbox)
 
 	# Left & Right Pico 4 XR Controllers
+	# IMPORTANT: In Godot 4.6 OpenXRInterface, "aim_pose" is registered on XRPositionalTracker as &"aim" (and "grip_pose" as &"grip")!
+	# Using &"aim" ensures -Z points straight out the front of the Pico 4 controller for natural pointing and gun aiming.
 	left_controller = XRController3D.new()
 	left_controller.name = "LeftHandController"
 	left_controller.tracker = &"left_hand"
-	left_controller.pose = &"grip_pose"
-	left_controller.position = Vector3(-0.24, 1.36, -0.36)
+	left_controller.pose = &"aim"
+	left_controller.position = Vector3(-0.24, 1.36, -0.38)
 	xr_origin.add_child(left_controller)
 
 	right_controller = XRController3D.new()
 	right_controller.name = "RightHandController"
 	right_controller.tracker = &"right_hand"
-	right_controller.pose = &"grip_pose"
-	right_controller.position = Vector3(0.24, 1.36, -0.36)
+	right_controller.pose = &"aim"
+	right_controller.position = Vector3(0.24, 1.36, -0.38)
 	xr_origin.add_child(right_controller)
 
 	left_glove = _build_tactical_glove(true)
@@ -208,51 +207,62 @@ func _build_rig_hierarchy() -> void:
 	grenade_count_label = HoloUI.make_label(grenade_slot_marker, "手雷 x2", Vector3(0, 0.068, 0), 20, Color(0.35, 1.0, 0.65), 0.0, HORIZONTAL_ALIGNMENT_CENTER, 0.0008)
 	grenade_count_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
-	# UI Laser Pointer
+	# High-Visibility UI Laser Pointer & Aiming Reticle Ring
 	ui_laser_beam = MeshInstance3D.new()
 	var lb := BoxMesh.new()
-	lb.size = Vector3(0.003, 0.003, 1.0)
+	lb.size = Vector3(0.0045, 0.0045, 1.0)
 	ui_laser_beam.mesh = lb
-	ui_laser_beam.material_override = MaterialFactory.mat_unshaded(Color(0.22, 0.90, 1.0, 0.72), true)
+	ui_laser_mat = MaterialFactory.mat_unshaded(Color(0.22, 0.92, 1.0, 0.78), true).duplicate() as StandardMaterial3D
+	ui_laser_mat.render_priority = 15
+	ui_laser_beam.material_override = ui_laser_mat
 	ui_laser_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ui_laser_beam.visible = false
 	add_child(ui_laser_beam)
 
 	ui_laser_cursor = MeshInstance3D.new()
 	var cs := SphereMesh.new()
-	cs.radius = 0.014
-	cs.height = 0.028
+	cs.radius = 0.018
+	cs.height = 0.036
 	ui_laser_cursor.mesh = cs
-	ui_laser_cursor.material_override = MaterialFactory.mat_unshaded(Color(1.0, 0.85, 0.25, 0.98), true)
+	var cur_mat := MaterialFactory.mat_unshaded(Color(1.0, 0.88, 0.25, 0.98), true).duplicate() as StandardMaterial3D
+	cur_mat.render_priority = 16
+	ui_laser_cursor.material_override = cur_mat
 	ui_laser_cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ui_laser_cursor.visible = false
 	add_child(ui_laser_cursor)
 
 func _build_tactical_glove(is_left: bool) -> Node3D:
+	# High-contrast, detailed Aegis Exo-Glove + Pico 4 Halo Ring so hands are crystal clear in VR!
 	var root := Node3D.new()
-	var palm := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.068, 0.028, 0.095)
-	palm.mesh = bm
-	palm.position = Vector3(0, -0.008, 0.02)
-	palm.material_override = MaterialFactory.mat_dark_armor(Color(0.13, 0.16, 0.21))
-	root.add_child(palm)
+	var accent := Color(0.18, 0.92, 1.0) if is_left else Color(1.0, 0.65, 0.16)
+	var mat_titanium := MaterialFactory.mat_lab_wall(Color(0.76, 0.82, 0.90), Vector3(1, 1, 1))
+	var mat_dark := MaterialFactory.mat_dark_armor(Color(0.14, 0.17, 0.22))
+	var mat_glow := MaterialFactory.mat_neon(accent, 2.4)
 
-	var cuff := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(0.074, 0.042, 0.055)
-	cuff.mesh = cm
-	cuff.position = Vector3(0, -0.006, 0.085)
-	cuff.material_override = MaterialFactory.mat_gun_polymer(Color(0.09, 0.11, 0.14))
-	root.add_child(cuff)
+	# Armored dorsal hand plate & palm
+	WeaponMeshBuilder._add_box(root, Vector3(0.082, 0.032, 0.105), Vector3(0, -0.006, 0.035), mat_dark)
+	WeaponMeshBuilder._add_box(root, Vector3(0.074, 0.012, 0.088), Vector3(0, 0.012, 0.038), mat_titanium)
+	# Glowing dorsal energy spine & knuckle bar
+	WeaponMeshBuilder._add_box(root, Vector3(0.018, 0.006, 0.068), Vector3(0, 0.019, 0.042), mat_glow)
+	WeaponMeshBuilder._add_box(root, Vector3(0.068, 0.006, 0.010), Vector3(0, 0.019, -0.004), mat_glow)
 
-	var strip := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(0.048, 0.004, 0.036)
-	strip.mesh = sm
-	strip.position = Vector3(0, 0.008, 0.02)
-	strip.material_override = MaterialFactory.mat_neon(Color(0.2, 0.88, 1.0) if is_left else Color(1.0, 0.62, 0.18), 1.6)
-	root.add_child(strip)
+	# Articulated fingers + thumb
+	for f_i in range(4):
+		var fx := -0.027 + float(f_i) * 0.018
+		WeaponMeshBuilder._add_box(root, Vector3(0.014, 0.016, 0.048), Vector3(fx, -0.006, -0.036), mat_titanium)
+	var thumb_x := 0.046 if is_left else -0.046
+	var thumb := WeaponMeshBuilder._add_box(root, Vector3(0.018, 0.018, 0.048), Vector3(thumb_x, -0.004, 0.012), mat_titanium)
+	thumb.rotation_degrees.y = -28.0 if is_left else 28.0
+
+	# Forearm armored cuff
+	WeaponMeshBuilder._add_box(root, Vector3(0.088, 0.052, 0.075), Vector3(0, -0.004, 0.118), mat_dark)
+	WeaponMeshBuilder._add_box(root, Vector3(0.092, 0.056, 0.012), Vector3(0, -0.004, 0.084), mat_titanium)
+
+	# Pico 4 style subtle glowing controller tracking halo arc
+	var halo := WeaponMeshBuilder._make_holo_ring(0.058, Color(accent.r, accent.g, accent.b, 0.55))
+	halo.position = Vector3(0, 0.015, 0.015)
+	halo.rotation_degrees.x = 35.0
+	root.add_child(halo)
 	return root
 
 func _build_belt_pouch_visual(col: Color, title: String) -> Node3D:
@@ -276,20 +286,24 @@ func _build_belt_pouch_visual(col: Color, title: String) -> Node3D:
 func _initialize_xr_or_desktop() -> void:
 	xr_interface = XRServer.find_interface("OpenXR")
 	if xr_interface != null:
+		# Apply native 2160p render target multiplier BEFORE/DURING session setup!
+		_apply_xr_render_quality()
 		if not xr_interface.is_initialized():
 			xr_interface.initialize()
 		if xr_interface.is_initialized():
 			is_xr_active = true
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 			get_viewport().use_xr = true
-			# Negotiate 90Hz (or highest supported refresh rate on Pico 4: 90Hz / 72Hz)
-			if xr_interface.has_method("get_supported_display_refresh_rates"):
-				var rates: Array = xr_interface.call("get_supported_display_refresh_rates")
-				var target_rate := 0.0
-				if rates.has(90.0):
-					target_rate = 90.0
-				elif rates.has(72.0):
-					target_rate = 72.0
+			_apply_xr_render_quality()
+
+			# Negotiate 90Hz / 72Hz on Pico 4 using Godot 4.6's get_available_display_refresh_rates()
+			var rates: Array = []
+			if xr_interface.has_method("get_available_display_refresh_rates"):
+				rates = xr_interface.call("get_available_display_refresh_rates")
+			elif xr_interface.has_method("get_supported_display_refresh_rates"):
+				rates = xr_interface.call("get_supported_display_refresh_rates")
+			if not rates.is_empty():
+				var target_rate := 90.0 if rates.has(90.0) else (72.0 if rates.has(72.0) else float(rates[rates.size() - 1]))
 				if target_rate > 0.0 and xr_interface.has_method("set_display_refresh_rate"):
 					xr_interface.call("set_display_refresh_rate", target_rate)
 					Engine.physics_ticks_per_second = int(round(target_rate))
@@ -307,6 +321,34 @@ func _initialize_xr_or_desktop() -> void:
 		desktop_crosshair_dot.position = Vector3(0, 0, -0.5)
 		desktop_crosshair_dot.material_override = MaterialFactory.mat_unshaded(Color(0.28, 0.96, 1.0, 0.75), true)
 		xr_camera.add_child(desktop_crosshair_dot)
+
+func _apply_xr_render_quality() -> void:
+	if xr_interface == null:
+		return
+	var r_scale := clampf(float(GameData.settings.get("render_scale", 1.45)), 1.0, 1.75)
+	xr_interface.render_target_size_multiplier = r_scale
+	# Disable peripheral fixed foveation pixelation so Pico 4 Pancake lenses stay sharp edge-to-edge
+	if "foveation_level" in xr_interface:
+		xr_interface.set("foveation_level", 0)
+	if "foveation_dynamic" in xr_interface:
+		xr_interface.set("foveation_dynamic", false)
+
+func get_render_scale_label() -> String:
+	var rs := float(GameData.settings.get("render_scale", 1.45))
+	if rs >= 1.55:
+		return "极致超采 1.60x (2406p)"
+	elif rs >= 1.40:
+		return "原生超清 1.45x (2180p)"
+	elif rs >= 1.20:
+		return "高清锐利 1.25x (1880p)"
+	else:
+		return "标准省电 1.00x (1504p)"
+
+func cycle_render_scale() -> void:
+	var rs := float(GameData.settings.get("render_scale", 1.45))
+	var nxt := 1.60 if (rs >= 1.40 and rs < 1.55) else (1.00 if rs >= 1.55 else (1.25 if rs < 1.15 else 1.45))
+	GameData.update_setting("render_scale", nxt)
+	_apply_xr_render_quality()
 
 func get_dominant_controller() -> XRController3D:
 	return left_controller if str(GameData.settings.get("dominant_hand", "right")) == "left" else right_controller
@@ -378,7 +420,6 @@ func _build_wrist_hud() -> void:
 	var panel := HoloUI.make_panel_frame(wrist_hud_root, Vector2(0.175, 0.118), Vector3.ZERO, Color(0.22, 0.88, 1.0), 0.92)
 	wrist_hp_label = HoloUI.make_label(panel, "HP 100 | 护甲 60", Vector3(0, 0.038, 0.012), 22, Color(0.95, 0.99, 1.0), 0.16, HORIZONTAL_ALIGNMENT_CENTER, 0.00056)
 
-	# HP Bar
 	var bar_bg_mat := MaterialFactory.mat_unshaded(Color(0.10, 0.14, 0.20)).duplicate() as StandardMaterial3D
 	bar_bg_mat.render_priority = 4
 	var hp_fill_mat := MaterialFactory.mat_neon(Color(0.22, 0.96, 0.52), 1.8).duplicate() as StandardMaterial3D
@@ -389,7 +430,6 @@ func _build_wrist_hud() -> void:
 	HoloUI._add_bar(panel, Vector3(0.145, 0.010, 0.004), Vector3(0, 0.019, 0.009), bar_bg_mat)
 	wrist_hp_bar = HoloUI._add_bar(panel, Vector3(0.145, 0.010, 0.006), Vector3(0, 0.019, 0.011), hp_fill_mat)
 
-	# Armor Bar
 	HoloUI._add_bar(panel, Vector3(0.145, 0.008, 0.004), Vector3(0, 0.004, 0.009), bar_bg_mat)
 	wrist_armor_bar = HoloUI._add_bar(panel, Vector3(0.145, 0.008, 0.006), Vector3(0, 0.004, 0.011), ar_fill_mat)
 
@@ -422,23 +462,25 @@ func _build_floating_settings_menu() -> void:
 	floating_menu_root.visible = false
 	add_child(floating_menu_root)
 
-	var frame := HoloUI.make_panel_frame(floating_menu_root, Vector2(1.24, 0.88), Vector3.ZERO, Color(0.22, 0.88, 1.0), 0.94)
-	HoloUI.make_label(frame, "AEGIS TACTICAL & VR COMFORT SETTINGS | 神盾战术与舒适度终端", Vector3(0, 0.36, 0.016), 24, Color(0.35, 0.94, 1.0), 1.16, HORIZONTAL_ALIGNMENT_CENTER, 0.0014)
+	var frame := HoloUI.make_panel_frame(floating_menu_root, Vector2(1.26, 0.98), Vector3.ZERO, Color(0.22, 0.88, 1.0), 0.94)
+	HoloUI.make_label(frame, "AEGIS TACTICAL & VR DISPLAY SETTINGS | 神盾战术与超清画质终端", Vector3(0, 0.41, 0.016), 24, Color(0.35, 0.94, 1.0), 1.18, HORIZONTAL_ALIGNMENT_CENTER, 0.0014)
 
-	_menu_buttons["reload"] = HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(-0.29, 0.23, 0.014), "", Callable(self, "_cycle_reload_mode"), Color(1.0, 0.65, 0.2), 21, 0.00135)
-	_menu_buttons["hand"] = HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(0.29, 0.23, 0.014), "", Callable(self, "_cycle_dominant_hand"), Color(0.25, 0.85, 1.0), 21, 0.00135)
+	_menu_buttons["resolution"] = HoloUI.make_button(frame, Vector2(1.12, 0.088), Vector3(0.0, 0.29, 0.014), "", Callable(self, "cycle_render_scale"), Color(0.22, 0.98, 0.68), 22, 0.0014)
 
-	_menu_buttons["move"] = HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(-0.29, 0.11, 0.014), "", Callable(self, "_cycle_move_mode"), Color(0.25, 0.92, 0.62), 21, 0.00135)
-	_menu_buttons["turn"] = HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(0.29, 0.11, 0.014), "", Callable(self, "_cycle_turn_mode"), Color(0.25, 0.92, 0.62), 21, 0.00135)
+	_menu_buttons["reload"] = HoloUI.make_button(frame, Vector2(0.54, 0.085), Vector3(-0.29, 0.17, 0.014), "", Callable(self, "_cycle_reload_mode"), Color(1.0, 0.65, 0.2), 21, 0.00135)
+	_menu_buttons["hand"] = HoloUI.make_button(frame, Vector2(0.54, 0.085), Vector3(0.29, 0.17, 0.014), "", Callable(self, "_cycle_dominant_hand"), Color(0.25, 0.85, 1.0), 21, 0.00135)
 
-	_menu_buttons["vignette"] = HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(-0.29, -0.01, 0.014), "", Callable(self, "_toggle_vignette"), Color(0.65, 0.62, 1.0), 21, 0.00135)
-	_menu_buttons["laser"] = HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(0.29, -0.01, 0.014), "", Callable(self, "_toggle_laser"), Color(0.32, 0.95, 0.78), 21, 0.00135)
+	_menu_buttons["move"] = HoloUI.make_button(frame, Vector2(0.54, 0.085), Vector3(-0.29, 0.05, 0.014), "", Callable(self, "_cycle_move_mode"), Color(0.25, 0.92, 0.62), 21, 0.00135)
+	_menu_buttons["turn"] = HoloUI.make_button(frame, Vector2(0.54, 0.085), Vector3(0.29, 0.05, 0.014), "", Callable(self, "_cycle_turn_mode"), Color(0.25, 0.92, 0.62), 21, 0.00135)
 
-	_menu_buttons["calibrate"] = HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(-0.29, -0.13, 0.014), "坐姿/站姿校准 [1.70m]", Callable(self, "calibrate_seated_standing_height"), Color(1.0, 0.78, 0.28), 21, 0.00135)
-	_menu_buttons["difficulty"] = HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(0.29, -0.13, 0.014), "", Callable(self, "_cycle_difficulty"), Color(1.0, 0.42, 0.36), 21, 0.00135)
+	_menu_buttons["vignette"] = HoloUI.make_button(frame, Vector2(0.54, 0.085), Vector3(-0.29, -0.07, 0.014), "", Callable(self, "_toggle_vignette"), Color(0.65, 0.62, 1.0), 21, 0.00135)
+	_menu_buttons["laser"] = HoloUI.make_button(frame, Vector2(0.54, 0.085), Vector3(0.29, -0.07, 0.014), "", Callable(self, "_toggle_laser"), Color(0.32, 0.95, 0.78), 21, 0.00135)
 
-	HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(-0.29, -0.28, 0.014), "返回基地大厅 [RETURN HUB]", Callable(self, "_request_return_hub"), Color(1.0, 0.45, 0.25), 22, 0.00135)
-	HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(0.29, -0.28, 0.014), "关闭菜单继续 [RESUME]", Callable(self, "toggle_floating_menu"), Color(0.22, 0.92, 0.55), 22, 0.00135)
+	_menu_buttons["calibrate"] = HoloUI.make_button(frame, Vector2(0.54, 0.085), Vector3(-0.29, -0.19, 0.014), "坐姿/站姿校准 [1.70m]", Callable(self, "calibrate_seated_standing_height"), Color(1.0, 0.78, 0.28), 21, 0.00135)
+	_menu_buttons["difficulty"] = HoloUI.make_button(frame, Vector2(0.54, 0.085), Vector3(0.29, -0.19, 0.014), "", Callable(self, "_cycle_difficulty"), Color(1.0, 0.42, 0.36), 21, 0.00135)
+
+	HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(-0.29, -0.34, 0.014), "返回基地大厅 [RETURN HUB]", Callable(self, "_request_return_hub"), Color(1.0, 0.45, 0.25), 22, 0.00135)
+	HoloUI.make_button(frame, Vector2(0.54, 0.088), Vector3(0.29, -0.34, 0.014), "关闭菜单继续 [RESUME]", Callable(self, "toggle_floating_menu"), Color(0.22, 0.92, 0.55), 22, 0.00135)
 
 func toggle_floating_menu() -> void:
 	floating_menu_root.visible = not floating_menu_root.visible
@@ -449,7 +491,7 @@ func toggle_floating_menu() -> void:
 		if fwd.length_squared() < 0.01:
 			fwd = Vector3.FORWARD
 		fwd = fwd.normalized()
-		var menu_pos := cam_pos + fwd * 1.35 + Vector3(0, -0.08, 0)
+		var menu_pos := cam_pos + fwd * 1.35 + Vector3(0, -0.06, 0)
 		floating_menu_root.look_at_from_position(menu_pos, cam_pos, Vector3.UP)
 		floating_menu_root.rotate_object_local(Vector3.UP, PI)
 		_refresh_menu_labels()
@@ -463,6 +505,7 @@ func toggle_floating_menu() -> void:
 func _refresh_menu_labels() -> void:
 	if _menu_buttons.is_empty():
 		return
+	HoloUI.set_button_text(_menu_buttons["resolution"], "VR 渲染分辨率: " + get_render_scale_label() + " [点击切换]")
 	var r_mode := str(GameData.settings.get("reload_mode", "realistic"))
 	HoloUI.set_button_text(_menu_buttons["reload"], "换弹: " + ("拟真抓匣上膛" if r_mode == "realistic" else "一键战术快换"))
 	var d_hand := str(GameData.settings.get("dominant_hand", "right"))
@@ -523,6 +566,7 @@ func _on_settings_changed() -> void:
 	ammo_pouch_marker.position = Vector3(-0.21 if right_dom else 0.21, 0.0, -0.09)
 	sidearm_holster_marker.position = Vector3(0.22 if right_dom else -0.22, -0.02, -0.06)
 	grenade_slot_marker.position = Vector3(-0.13 if right_dom else 0.13, 0.28, -0.18)
+	_apply_xr_render_quality()
 	_refresh_menu_labels()
 
 func _build_teleport_visuals() -> void:
@@ -550,6 +594,13 @@ func _physics_process(delta: float) -> void:
 	if _snap_turn_cooldown > 0.0:
 		_snap_turn_cooldown = maxf(0.0, _snap_turn_cooldown - delta)
 
+	# Fallback comfortable resting hand poses if a controller is asleep before first button press
+	if is_xr_active:
+		if not left_controller.get_has_tracking_data():
+			left_controller.global_transform = xr_camera.global_transform * Transform3D(Basis.IDENTITY, Vector3(-0.22, -0.26, -0.40))
+		if not right_controller.get_has_tracking_data():
+			right_controller.global_transform = xr_camera.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.22, -0.26, -0.40))
+
 	# Track controller velocities in world space
 	_left_vel = _left_vel.lerp((left_controller.global_position - _left_prev_pos) / maxf(0.001, delta), 0.45)
 	_right_vel = _right_vel.lerp((right_controller.global_position - _right_prev_pos) / maxf(0.001, delta), 0.45)
@@ -571,7 +622,6 @@ func _update_tactical_belt(delta: float) -> void:
 	var cam_local := xr_camera.position
 	tactical_belt.position = Vector3(cam_local.x, maxf(0.52, cam_local.y - 0.56), cam_local.z)
 
-	# Lock belt yaw when player looks down below -36 deg so pouches never spin away while looking at them!
 	var cam_fwd := -xr_camera.transform.basis.z
 	var pitch_deg := rad_to_deg(asin(clampf(cam_fwd.y, -1.0, 1.0)))
 	if pitch_deg > -36.0:
@@ -581,7 +631,6 @@ func _update_tactical_belt(delta: float) -> void:
 			_belt_yaw = lerp_angle(_belt_yaw, target_yaw, delta * 10.0)
 	tactical_belt.rotation = Vector3(0.0, _belt_yaw, 0.0)
 
-	# Keep CharacterBody3D collision centered near XRCamera XZ in roomscale
 	body_col_shape.position.x = cam_local.x
 	body_col_shape.position.z = cam_local.z
 	var cap := body_col_shape.shape as CapsuleShape3D
@@ -594,13 +643,10 @@ func _update_wrist_hud_pose() -> void:
 	var right_dom := str(GameData.settings.get("dominant_hand", "right")) == "right"
 	var side_x := 0.055 if right_dom else -0.055
 	wrist_hud_root.global_transform = off_ctrl.global_transform
-	wrist_hud_root.translate_object_local(Vector3(side_x, 0.042, 0.095))
-	wrist_hud_root.rotate_object_local(Vector3.RIGHT, deg_to_rad(-62.0))
-
-	# Show wrist watch clearly whenever off-hand is within view or menu open
-	var to_cam := (xr_camera.global_position - wrist_hud_root.global_position).normalized()
-	var watch_normal := wrist_hud_root.global_transform.basis.z.normalized()
-	wrist_hud_root.visible = (not is_xr_active) or (watch_normal.dot(to_cam) > 0.12)
+	wrist_hud_root.translate_object_local(Vector3(side_x, 0.046, 0.10))
+	wrist_hud_root.rotate_object_local(Vector3.RIGHT, deg_to_rad(-58.0))
+	# Always visible on forearm so player never loses sight of biometric HUD!
+	wrist_hud_root.visible = true
 
 func _process_xr_locomotion_and_actions(delta: float) -> void:
 	var dom := get_dominant_controller()
@@ -608,14 +654,16 @@ func _process_xr_locomotion_and_actions(delta: float) -> void:
 
 	var move_stick := off.get_vector2("primary")
 	var turn_stick := dom.get_vector2("primary")
-	var dom_trig := dom.get_float("trigger")
-	var dom_grip := dom.get_float("grip") > 0.65
-	var off_trig := off.get_float("trigger") > 0.65
-	var off_grip := off.get_float("grip") > 0.60
+	var dom_trig := maxf(dom.get_float("trigger"), 1.0 if (dom.is_button_pressed("trigger_click") or dom.is_button_pressed("select_button")) else 0.0)
+	var dom_grip := dom.get_float("grip") > 0.60 or dom.is_button_pressed("grip_click")
+	var off_trig_val := maxf(off.get_float("trigger"), 1.0 if (off.is_button_pressed("trigger_click") or off.is_button_pressed("select_button")) else 0.0)
+	var off_trig := off_trig_val > 0.55
+	var off_grip := off.get_float("grip") > 0.55 or off.is_button_pressed("grip_click")
 
 	var dom_ax := dom.is_button_pressed("ax_button")
 	var dom_by := dom.is_button_pressed("by_button")
 	var dom_stick_click := dom.is_button_pressed("primary_click")
+	var off_ax := off.is_button_pressed("ax_button")
 	var off_by := off.is_button_pressed("by_button")
 	var menu_btn := left_controller.is_button_pressed("menu_button") or right_controller.is_button_pressed("menu_button")
 
@@ -625,7 +673,7 @@ func _process_xr_locomotion_and_actions(delta: float) -> void:
 	_menu_btn_prev = menu_btn
 	_off_by_prev = off_by
 
-	# 2. Turning (Snap Turn or Smooth Turn on Dominant thumbstick X)
+	# 2. Turning
 	var turning_active := false
 	var turn_mode := str(GameData.settings.get("turn_mode", "snap_45"))
 	if turn_mode == "smooth":
@@ -634,14 +682,14 @@ func _process_xr_locomotion_and_actions(delta: float) -> void:
 			turning_active = true
 	else:
 		var step_deg := 30.0 if turn_mode == "snap_30" else 45.0
-		if absf(turn_stick.x) > 0.68 and _snap_turn_cooldown <= 0.0:
+		if absf(turn_stick.x) > 0.65 and _snap_turn_cooldown <= 0.0:
 			_rotate_rig_around_head(-signf(turn_stick.x) * deg_to_rad(step_deg))
 			_snap_turn_cooldown = 0.28
 			turning_active = true
 		elif absf(turn_stick.x) < 0.30:
 			_snap_turn_cooldown = 0.0
 
-	# 3. Movement (Smooth Locomotion or Parabolic Teleport)
+	# 3. Movement
 	var m_mode := str(GameData.settings.get("move_mode", "smooth_head"))
 	var move_speed := 4.15 * (1.30 if GameData.stim_buff_timer > 0.0 else 1.0)
 	var moving_horiz := false
@@ -682,28 +730,33 @@ func _process_xr_locomotion_and_actions(delta: float) -> void:
 		velocity.y = -0.2
 	move_and_slide()
 
-	# Comfort vignette target
 	var want_vig := (moving_horiz or turning_active) and bool(GameData.settings.get("comfort_vignette", true))
 	_current_vignette = move_toward(_current_vignette, 0.62 if want_vig else 0.0, delta * 5.0)
 
-	# 4. Check UI Laser Interaction first (prevents shooting when clicking 3D Holo buttons!)
-	var ui_hit := _update_ui_laser_pointer(dom.global_position, -dom.global_transform.basis.z.normalized(), dom_trig >= 0.65 and not _dom_trig_click_prev)
-	_dom_trig_click_prev = (dom_trig >= 0.65)
+	# 4. Dual-Hand UI Laser Interaction (Trigger OR A/X button clicks hovered 3D UI button!)
+	var dom_click_edge := (dom_trig >= 0.55 and not _dom_trig_click_prev) or (dom_ax and not _dom_ax_prev)
+	var off_click_edge := (off_trig and not _off_trig_prev) or (off_ax and not _off_ax_prev)
+	_dom_trig_click_prev = (dom_trig >= 0.55)
+	_off_ax_prev = off_ax
 
-	# 5. Weapon Switching (Hip Holster Grab or Dominant Stick Click)
+	var ui_hit := _update_dual_ui_laser_pointer(
+		dom.global_position, -dom.global_transform.basis.z.normalized(), dom_click_edge,
+		off.global_position, -off.global_transform.basis.z.normalized(), off_click_edge
+	)
+
+	# 5. Weapon Switching
 	var near_sidearm := dom.global_position.distance_to(sidearm_holster_marker.global_position) < 0.22
 	if (dom_stick_click and not _dom_stick_click_prev) or (dom_grip and near_sidearm and not _dom_stick_click_prev):
 		equip_slot(not using_sidearm)
 	_dom_stick_click_prev = dom_stick_click or (dom_grip and near_sidearm)
 
-	# 6. Dominant Hand Weapon Controls (Fire, Eject Mag, Bolt Release, Hip Quick-Reload)
+	# 6. Dominant Hand Weapon Controls
 	if not ui_hit:
 		active_weapon.update_trigger_input(dom_trig, delta)
+		if dom_ax and not _dom_ax_prev:
+			active_weapon.eject_magazine()
 	else:
 		active_weapon.update_trigger_input(0.0, delta)
-
-	if dom_ax and not _dom_ax_prev:
-		active_weapon.eject_magazine()
 	_dom_ax_prev = dom_ax
 
 	if dom_by and not _dom_by_prev:
@@ -712,13 +765,12 @@ func _process_xr_locomotion_and_actions(delta: float) -> void:
 				active_weapon.start_quick_reload()
 	_dom_by_prev = dom_by
 
-	# Hip-drop ergonomic auto-reload in "quick" mode
 	if str(GameData.settings.get("reload_mode", "realistic")) == "quick":
 		if active_weapon.ammo_in_mag < active_weapon.max_mag and dom.global_position.distance_to(ammo_pouch_marker.global_position) < 0.26:
 			active_weapon.start_quick_reload()
 
-	# 7. Off-Hand Multi-Interaction (Mag Insertion / Bolt Rack / Foregrip Two-Hand / Pouch Mag Grab / Chest Grenade)
-	_process_offhand_interactions(off, off_grip, off_trig)
+	# 7. Off-Hand Multi-Interaction
+	_process_offhand_interactions(off, off_grip, off_trig and not ui_hit)
 	_off_grip_prev = off_grip
 	_off_trig_prev = off_trig
 
@@ -726,7 +778,6 @@ func _process_offhand_interactions(off: XRController3D, off_grip: bool, off_trig
 	var off_pos := off.global_position
 	var off_vel := _left_vel if off == left_controller else _right_vel
 
-	# A. Holding a physical magazine
 	if is_instance_valid(held_magazine):
 		held_magazine.global_transform = off.global_transform
 		if active_weapon.try_insert_physical_magazine(off_pos):
@@ -738,7 +789,6 @@ func _process_offhand_interactions(off: XRController3D, off_grip: bool, off_trig
 			held_magazine = null
 		return
 
-	# B. Holding a tactical grenade
 	if is_instance_valid(held_grenade):
 		held_grenade.global_transform = off.global_transform
 		if off_trig and not _off_trig_prev:
@@ -750,7 +800,6 @@ func _process_offhand_interactions(off: XRController3D, off_grip: bool, off_trig
 			held_grenade = null
 		return
 
-	# C. Racking weapon slide / charging handle
 	if _offhand_racking_bolt:
 		if not off_grip:
 			_offhand_racking_bolt = false
@@ -762,7 +811,6 @@ func _process_offhand_interactions(off: XRController3D, off_grip: bool, off_trig
 				_offhand_racking_bolt = false
 		return
 
-	# D. Active two-handed foregrip stabilization
 	var fg_dist := off_pos.distance_to(active_weapon.get_foregrip_world_pos())
 	active_weapon.show_foregrip_hint(fg_dist < 0.22 and not _offhand_grabbing_foregrip)
 
@@ -771,9 +819,7 @@ func _process_offhand_interactions(off: XRController3D, off_grip: bool, off_trig
 			_offhand_grabbing_foregrip = false
 		return
 
-	# Fresh off-hand grip press! Check priority targets:
 	if off_grip and not _off_grip_prev:
-		# 1. Rack slide/bolt if locked open and near receiver
 		if (active_weapon.bolt_locked_open or not active_weapon.chambered) and active_weapon.mag_inserted:
 			if off_pos.distance_to(active_weapon.get_slide_world_pos()) < 0.18:
 				_offhand_racking_bolt = true
@@ -781,7 +827,6 @@ func _process_offhand_interactions(off: XRController3D, off_grip: bool, off_trig
 				trigger_haptic(true, 0.35, 0.03)
 				return
 
-		# 2. Grab ammo magazine from waist pouch
 		if off_pos.distance_to(ammo_pouch_marker.global_position) < 0.23:
 			held_magazine = WeaponMeshBuilder.build_loose_magazine_node(active_weapon.weapon_id)
 			get_tree().current_scene.add_child(held_magazine)
@@ -790,7 +835,6 @@ func _process_offhand_interactions(off: XRController3D, off_grip: bool, off_trig
 			trigger_haptic(true, 0.48, 0.04)
 			return
 
-		# 3. Grab plasma frag grenade from chest slot
 		if GameData.grenades > 0 and off_pos.distance_to(grenade_slot_marker.global_position) < 0.22:
 			GameData.grenades -= 1
 			GameData.stats_changed.emit()
@@ -802,7 +846,6 @@ func _process_offhand_interactions(off: XRController3D, off_grip: bool, off_trig
 			trigger_haptic(true, 0.55, 0.05)
 			return
 
-		# 4. Grab weapon foregrip for two-handed stabilization!
 		if fg_dist < 0.23:
 			_offhand_grabbing_foregrip = true
 			trigger_haptic(true, 0.42, 0.04)
@@ -825,7 +868,6 @@ func _update_weapon_transforms(delta: float) -> void:
 		else:
 			active_weapon.global_transform.basis = dom.global_transform.basis
 	else:
-		# Desktop FPS simulator: hip-fire vs right-click optical collimator ADS!
 		active_weapon.is_two_handed = _desktop_ads
 		var optic_y := -0.062 if active_weapon.weapon_id == "pistol" else (-0.079 if active_weapon.weapon_id == "shotgun" else -0.075)
 		var target_local := Vector3(0.0, optic_y, -0.24) if _desktop_ads else Vector3(0.17, -0.15, -0.35)
@@ -834,7 +876,6 @@ func _update_weapon_transforms(delta: float) -> void:
 		left_controller.global_transform = xr_camera.global_transform * Transform3D(Basis.IDENTITY, Vector3(-0.22, -0.22, -0.38))
 		active_weapon.global_transform = right_controller.global_transform
 
-	# Holstered inactive weapon pose
 	var holstered_wpn := primary_weapon if using_sidearm else sidearm_weapon
 	var marker := chest_sling_marker if using_sidearm else sidearm_holster_marker
 	holstered_wpn.is_two_handed = false
@@ -842,20 +883,73 @@ func _update_weapon_transforms(delta: float) -> void:
 	holstered_wpn.scale = Vector3(0.75, 0.75, 0.75)
 	active_weapon.scale = Vector3.ONE
 
-func _update_ui_laser_pointer(ray_origin: Vector3, ray_dir: Vector3, click_just_pressed: bool) -> bool:
+func _should_always_show_ui_laser() -> bool:
+	if not GameData.in_run or floating_menu_root.visible:
+		return true
+	var main := get_tree().current_scene
+	if main:
+		if is_instance_valid(main.get("perk_pedestal")) or is_instance_valid(main.get("debrief_panel")):
+			return true
+		if bool(main.get("_gate_unlocked")):
+			return true
+	return false
+
+func _update_dual_ui_laser_pointer(
+	dom_origin: Vector3, dom_dir: Vector3, dom_click: bool,
+	off_origin: Vector3, off_dir: Vector3, off_click: bool
+) -> bool:
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + ray_dir * 6.5)
-	q.collision_mask = (1 << 5) # Layer 6: VRUI
-	q.collide_with_areas = true
-	q.collide_with_bodies = false
-	var hit := space.intersect_ray(q)
+	var q_dom := PhysicsRayQueryParameters3D.create(dom_origin, dom_origin + dom_dir * 9.0)
+	q_dom.collision_mask = (1 << 5) # Layer 6: VRUI
+	q_dom.collide_with_areas = true
+	q_dom.collide_with_bodies = false
+	var hit := space.intersect_ray(q_dom)
+	var ray_origin := dom_origin
+	var ray_dir := dom_dir
+	var click_just_pressed := dom_click
+	var is_off := false
+
+	if hit.is_empty() and is_xr_active:
+		var q_off := PhysicsRayQueryParameters3D.create(off_origin, off_origin + off_dir * 9.0)
+		q_off.collision_mask = (1 << 5)
+		q_off.collide_with_areas = true
+		q_off.collide_with_bodies = false
+		var hit_off := space.intersect_ray(q_off)
+		if not hit_off.is_empty():
+			hit = hit_off
+			ray_origin = off_origin
+			ray_dir = off_dir
+			click_just_pressed = off_click
+			is_off = true
 
 	if hit.is_empty():
 		if is_instance_valid(_hovered_button):
 			HoloUI.set_button_hovered(_hovered_button, false)
 			_hovered_button = null
-		ui_laser_beam.visible = false
-		ui_laser_cursor.visible = false
+
+		# Always show guiding laser beam in Hub / Menu / Reward screen so VR players immediately see pointer!
+		if is_xr_active and _should_always_show_ui_laser():
+			var guide_len := 4.5
+			var end_pt := dom_origin + dom_dir * guide_len
+			var qw := PhysicsRayQueryParameters3D.create(dom_origin, end_pt)
+			qw.collision_mask = (1 << 0)
+			var wh := space.intersect_ray(qw)
+			if not wh.is_empty():
+				end_pt = wh["position"]
+				guide_len = dom_origin.distance_to(end_pt)
+			ui_laser_mat.albedo_color = Color(0.22, 0.88, 1.0, 0.45)
+			ui_laser_beam.visible = guide_len > 0.05
+			ui_laser_cursor.visible = true
+			ui_laser_cursor.scale = Vector3(0.65, 0.65, 0.65)
+			ui_laser_cursor.global_position = end_pt
+			if ui_laser_beam.visible:
+				var mid := (dom_origin + end_pt) * 0.5
+				var up_ref := Vector3.UP if absf(dom_dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+				ui_laser_beam.look_at_from_position(mid, end_pt, up_ref)
+				ui_laser_beam.scale = Vector3(0.75, 0.75, guide_len)
+		else:
+			ui_laser_beam.visible = false
+			ui_laser_cursor.visible = false
 		return false
 
 	var col_area := hit["collider"] as Area3D
@@ -868,20 +962,22 @@ func _update_ui_laser_pointer(ray_origin: Vector3, ray_dir: Vector3, click_just_
 		_hovered_button = col_area
 		if is_instance_valid(_hovered_button):
 			HoloUI.set_button_hovered(_hovered_button, true)
-			trigger_haptic(false, 0.18, 0.02)
+			trigger_haptic(is_off, 0.22, 0.025)
 
-	ui_laser_beam.visible = is_xr_active
+	ui_laser_mat.albedo_color = Color(0.25, 1.0, 0.68, 0.92)
+	ui_laser_beam.visible = is_xr_active and dist > 0.04
 	ui_laser_cursor.visible = true
-	ui_laser_cursor.global_position = hit_pos + (hit["normal"] as Vector3) * 0.008
-	if is_xr_active and dist > 0.04:
+	ui_laser_cursor.scale = Vector3.ONE
+	ui_laser_cursor.global_position = hit_pos + (hit["normal"] as Vector3) * 0.012
+	if ui_laser_beam.visible:
 		var mid := (ray_origin + hit_pos) * 0.5
 		var up_ref := Vector3.UP if absf(ray_dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
 		ui_laser_beam.look_at_from_position(mid, hit_pos, up_ref)
-		ui_laser_beam.scale = Vector3(1.0, 1.0, dist)
+		ui_laser_beam.scale = Vector3(1.15, 1.15, dist)
 
 	if click_just_pressed and is_instance_valid(_hovered_button):
 		HoloUI.activate_button(_hovered_button)
-		trigger_haptic(false, 0.45, 0.035)
+		trigger_haptic(is_off, 0.52, 0.04)
 
 	return true
 
@@ -954,7 +1050,7 @@ func teleport_player_to(world_pos: Vector3, facing_yaw_rad: float = 0.0) -> void
 
 # === DAMAGE, EMP REACTIVE ARMOR & VIGNETTE ===
 
-func receive_enemy_damage(raw_dmg: float, hit_origin: Vector3 = Vector3.ZERO) -> void:
+func receive_enemy_damage(raw_dmg: float, _hit_origin: Vector3 = Vector3.ZERO) -> void:
 	if GameData.hp <= 0.0:
 		return
 	var had_armor := GameData.armor > 1.0
@@ -998,7 +1094,7 @@ func _update_vignette_and_flashes(delta: float) -> void:
 		vignette_mat.set_shader_parameter("damage_flash", _damage_flash)
 		vignette_mat.set_shader_parameter("shield_flash", _shield_flash)
 
-# === DESKTOP FPS SIMULATOR (FOR PC DEBUGGING & XVFB VISUAL QA) ===
+# === DESKTOP FPS SIMULATOR ===
 
 func _unhandled_input(event: InputEvent) -> void:
 	if is_xr_active:
@@ -1023,12 +1119,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_2:
 				equip_slot(true)
 			KEY_R:
-				if str(GameData.settings.get("reload_mode", "realistic")) == "realistic" and active_weapon.mag_inserted and active_weapon.ammo_in_mag < active_weapon.max_mag:
-					active_weapon.start_quick_reload()
-				elif not active_weapon.mag_inserted or active_weapon.bolt_locked_open:
-					active_weapon.start_quick_reload()
-				else:
-					active_weapon.start_quick_reload()
+				active_weapon.start_quick_reload()
 			KEY_G:
 				_desktop_throw_grenade()
 
@@ -1082,7 +1173,9 @@ func _process_desktop_simulator(delta: float) -> void:
 	var click_edge := lmb and not _dom_trig_click_prev
 	_dom_trig_click_prev = lmb
 
-	var ui_hit := _update_ui_laser_pointer(xr_camera.global_position, -xr_camera.global_transform.basis.z.normalized(), click_edge)
+	var cam_pos := xr_camera.global_position
+	var cam_dir := -xr_camera.global_transform.basis.z.normalized()
+	var ui_hit := _update_dual_ui_laser_pointer(cam_pos, cam_dir, click_edge, cam_pos, cam_dir, false)
 	if not ui_hit and not floating_menu_root.visible:
 		active_weapon.update_trigger_input(1.0 if lmb else 0.0, delta)
 	else:

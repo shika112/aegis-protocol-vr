@@ -47,10 +47,14 @@ static func make_label(
 	if f:
 		lbl.font = f
 	lbl.text = text
-	lbl.font_size = font_size
-	lbl.outline_size = maxi(5, int(font_size * 0.22))
+	# 2x supersampled glyph rasterization for razor-sharp Pancake lens readability on Pico 4!
+	var hi_font_size := font_size * 2
+	var hi_px_size := px_size * 0.5
+	lbl.font_size = hi_font_size
+	lbl.outline_size = maxi(8, int(hi_font_size * 0.20))
 	lbl.outline_modulate = Color(0.01, 0.02, 0.04, 0.98)
-	lbl.pixel_size = px_size
+	lbl.pixel_size = hi_px_size
+	lbl.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	lbl.modulate = color
 	lbl.position = pos
 	lbl.render_priority = 12
@@ -58,7 +62,7 @@ static func make_label(
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if max_width_world > 0.0:
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl.width = max_width_world / px_size
+		lbl.width = max_width_world / hi_px_size
 	parent.add_child(lbl)
 	return lbl
 
