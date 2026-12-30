@@ -128,6 +128,14 @@ func _synthesize_all_sfx() -> void:
 	_streams["ui_upgrade"] = _synth_chord([523.25, 659.25, 783.99, 1046.5], 0.36, 0.55)
 	_streams["room_clear"] = _synth_chord([440.0, 554.37, 659.25, 880.0], 0.58, 0.65)
 
+	# 9. Zero-attenuation 2D Hitmarkers, Kill Confirmation, Heartbeat & Relic SFX
+	_streams["hitmarker_tick"] = _synth_click_seq(rng, [0.0], [2680.0], 0.032, 0.55)
+	_streams["hitmarker_crit"] = _synth_metallic_ping(rng, 0.085, 3150.0, 4720.0, 0.72)
+	_streams["kill_confirm"] = _synth_headshot_ding(rng)
+	_streams["low_hp_heartbeat"] = _synth_click_seq(rng, [0.0, 0.19], [78.0, 62.0], 0.36, 0.85)
+	_streams["coin_chime"] = _synth_metallic_ping(rng, 0.22, 3950.0, 5920.0, 0.68)
+	_streams["chrono_slow"] = _synth_sci_sweep(rng, 0.42, 920.0, 140.0, 0.78)
+
 func _synth_gunshot(rng: RandomNumberGenerator, dur: float, f_start: float, f_end: float, sub_amp: float, noise_amp: float, cutoff_hz: float) -> AudioStreamWAV:
 	var n := int(dur * MIX_RATE)
 	var out := PackedFloat32Array()

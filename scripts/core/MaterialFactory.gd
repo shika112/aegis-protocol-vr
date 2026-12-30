@@ -1,14 +1,34 @@
 extends Node
-## Procedural industrial sci-fi PBR texture & material factory optimized for Pico 4 GL Compatibility.
+## Procedural industrial sci-fi PBR texture, shared material & low-poly primitive factory optimized for Pico 4 90Hz.
 
 var _cache := {}
 var _textures := {}
+var _low_sphere: SphereMesh
 
 func _ready() -> void:
+	_low_sphere = SphereMesh.new()
+	_low_sphere.radius = 1.0
+	_low_sphere.height = 2.0
+	_low_sphere.radial_segments = 8
+	_low_sphere.rings = 4
 	_build_procedural_textures()
 
+func shared_unit_sphere() -> SphereMesh:
+	return _low_sphere
+
+func make_low_sphere(radius: float, segs: int = 8, rings_cnt: int = 4) -> SphereMesh:
+	var key := "sph_%s_%d_%d" % [str(snapped(radius, 0.001)), segs, rings_cnt]
+	if _cache.has(key):
+		return _cache[key]
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0
+	sm.radial_segments = segs
+	sm.rings = rings_cnt
+	_cache[key] = sm
+	return sm
+
 func _build_procedural_textures() -> void:
-	# 1. High-Definition Lab Floor Grid + Normal Map (256x256 crisp industrial tiles with rivets)
 	var sz := 256
 	var floor_alb := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	var floor_h := PackedFloat32Array()
@@ -32,7 +52,6 @@ func _build_procedural_textures() -> void:
 				base_v = 0.105
 				h = 0.24
 
-			# Precision corner bolts
 			for bx in [18, 110, 146, 238]:
 				if absi(x - bx) <= 6:
 					for by in [18, 110, 146, 238]:
@@ -49,7 +68,6 @@ func _build_procedural_textures() -> void:
 	_textures["floor_albedo"] = ImageTexture.create_from_image(floor_alb)
 	_textures["floor_normal"] = _height_to_normal_tex(floor_h, sz, 2.4)
 
-	# 2. Modular Lab Wall Panel + Normal Map (256x256 razor-sharp bevels)
 	var wall_alb := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	var wall_h := PackedFloat32Array()
 	wall_h.resize(sz * sz)
@@ -73,7 +91,6 @@ func _build_procedural_textures() -> void:
 	_textures["wall_albedo"] = ImageTexture.create_from_image(wall_alb)
 	_textures["wall_normal"] = _height_to_normal_tex(wall_h, sz, 2.6)
 
-	# 3. Crisp 128x128 Industrial Hazard Diagonal Stripes
 	var haz := Image.create(128, 128, false, Image.FORMAT_RGBA8)
 	for y in range(128):
 		for x in range(128):
@@ -85,7 +102,6 @@ func _build_procedural_textures() -> void:
 	haz.generate_mipmaps()
 	_textures["hazard_albedo"] = ImageTexture.create_from_image(haz)
 
-	# 4. Knurled Gun Polymer / Brushed Metal Micro-Normal
 	var gsz := 64
 	var gun_h := PackedFloat32Array()
 	gun_h.resize(gsz * gsz)
@@ -96,7 +112,6 @@ func _build_procedural_textures() -> void:
 			gun_h[y * gsz + x] = 0.5 + 0.25 * d1 * d2
 	_textures["gun_normal"] = _height_to_normal_tex(gun_h, gsz, 1.45)
 
-	# 5. Sharp 128x128 Hexagonal Energy Shield Grid
 	var ssz := 128
 	var sh_img := Image.create(ssz, ssz, false, Image.FORMAT_RGBA8)
 	for y in range(ssz):
@@ -212,6 +227,7 @@ func mat_gun_polymer(tint: Color = Color(0.08, 0.09, 0.11)) -> StandardMaterial3
 	if _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.albedo_color = tint
 	m.normal_enabled = true
 	m.normal_texture = _textures.get("gun_normal")
@@ -232,8 +248,8 @@ func mat_brass() -> StandardMaterial3D:
 	_cache["brass"] = m
 	return m
 
-func mat_neon(color: Color, energy: float = 2.2) -> StandardMaterial3D:
-	var key := "neon_" + color.to_html() + "_" + str(snapped(energy, 0.1))
+func mat_neon(color: Color, energy: float = 2.2, render_prio: int = 0) -> StandardMaterial3D:
+	var key := "neon_%s_%s_%d" % [color.to_html(), str(snapped(energy, 0.1)), render_prio]
 	if _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
@@ -242,19 +258,22 @@ func mat_neon(color: Color, energy: float = 2.2) -> StandardMaterial3D:
 	m.emission = color
 	m.emission_energy_multiplier = energy
 	m.roughness = 0.2
+	m.render_priority = render_prio
 	_cache[key] = m
 	return m
 
-func mat_unshaded(color: Color, transparent: bool = false) -> StandardMaterial3D:
-	var key := "unshaded_" + color.to_html() + "_" + str(transparent)
+func mat_unshaded(color: Color, transparent: bool = false, render_prio: int = 0, no_depth: bool = false) -> StandardMaterial3D:
+	var key := "unsh_%s_%s_%d_%s" % [color.to_html(), str(transparent), render_prio, str(no_depth)]
 	if _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_color = color
+	m.no_depth_test = no_depth
 	if transparent or color.a < 0.99:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.render_priority = render_prio
 	_cache[key] = m
 	return m
 
@@ -267,7 +286,8 @@ func mat_glass(tint: Color = Color(0.35, 0.72, 0.95, 0.24)) -> StandardMaterial3
 	m.albedo_color = tint
 	m.metallic = 0.25
 	m.roughness = 0.08
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Closed glass cylinders use CULL_BACK to cut transparent pixel overdraw in half on Pico 4!
+	m.cull_mode = BaseMaterial3D.CULL_BACK
 	_cache[key] = m
 	return m
 
@@ -276,6 +296,7 @@ func mat_energy_shield(color: Color = Color(0.15, 0.78, 1.0, 0.65)) -> StandardM
 	if _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.albedo_color = color

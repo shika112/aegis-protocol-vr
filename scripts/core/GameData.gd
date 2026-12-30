@@ -1,11 +1,13 @@
 extends Node
-## Global state, weapon database, roguelite perks, meta-progression, and VR comfort settings.
+## Global state, weapon database, 56-relic progression, Slay-the-Spire branching map state,
+## tactical credits economy, kill-streak medals, localized enemy chrono-dilation, and VR stance/comfort settings.
 
 signal settings_changed
 signal stats_changed
 signal perks_changed
 signal weapon_unlocked_or_upgraded
 signal combat_message(text: String, color: Color)
+signal map_updated
 
 const SAVE_PATH := "user://aegis_save_v1.json"
 
@@ -39,24 +41,24 @@ const WEAPONS := {
 		"name": "SG-9 破门战术霰弹",
 		"code": "SG-9 BREACHER",
 		"slot": "primary",
-		"damage": 16.0,
+		"damage": 16.5,
 		"headshot_mult": 1.65,
 		"fire_rate": 0.42,
 		"automatic": false,
 		"mag_size": 8,
 		"pellets": 8,
 		"spread_deg": 4.3,
-		"two_hand_spread_mult": 0.65,
+		"two_hand_spread_mult": 0.62,
 		"recoil_kick": Vector3(0.0, 0.018, 0.068),
-		"recoil_pitch": 0.075,
-		"recoil_yaw": 0.024,
+		"recoil_pitch": 0.072,
+		"recoil_yaw": 0.022,
 		"two_hand_recoil_mult": 0.42,
 		"shield_mult": 1.85,
 		"muzzle_color": Color(1.0, 0.56, 0.18, 1.0),
 		"reticle_style": 1,
 		"haptic_amp": 1.0,
 		"haptic_dur": 0.11,
-		"desc": "近距离毁灭性 8 弹丸钨合金喷射，对能量护盾与重装装甲有极强破拆力。"
+		"desc": "近距离毁灭性 8 弹丸钨合金喷射，支持双手磁轨独头与音爆破门改装。"
 	},
 	"smg": {
 		"id": "smg",
@@ -69,143 +71,49 @@ const WEAPONS := {
 		"automatic": true,
 		"mag_size": 42,
 		"pellets": 1,
-		"spread_deg": 1.45,
-		"two_hand_spread_mult": 0.48,
+		"spread_deg": 1.40,
+		"two_hand_spread_mult": 0.46,
 		"recoil_kick": Vector3(0.0, 0.005, 0.024),
-		"recoil_pitch": 0.021,
-		"recoil_yaw": 0.011,
+		"recoil_pitch": 0.020,
+		"recoil_yaw": 0.010,
 		"two_hand_recoil_mult": 0.36,
-		"shield_mult": 1.0,
+		"shield_mult": 1.05,
 		"muzzle_color": Color(0.28, 0.88, 1.0, 1.0),
 		"reticle_style": 2,
 		"haptic_amp": 0.56,
 		"haptic_dur": 0.04,
-		"desc": "1030 RPM 超高射速脉冲冲锋枪，后坐力轻盈，高速游走突击首选。"
+		"desc": "1030 RPM 超高射速脉冲冲锋枪，拥有蜂巢微导与全息浮游分身改装池。"
 	},
 	"pistol": {
 		"id": "pistol",
 		"name": "P-226 哨兵战术手枪",
 		"code": "P-226 SENTINEL",
 		"slot": "sidearm",
-		"damage": 34.0,
+		"damage": 36.0,
 		"headshot_mult": 2.35,
-		"fire_rate": 0.115,
+		"fire_rate": 0.11,
 		"automatic": false,
 		"mag_size": 15,
 		"pellets": 1,
-		"spread_deg": 0.65,
+		"spread_deg": 0.60,
 		"two_hand_spread_mult": 0.45,
-		"recoil_kick": Vector3(0.0, 0.012, 0.032),
-		"recoil_pitch": 0.042,
+		"recoil_kick": Vector3(0.0, 0.012, 0.030),
+		"recoil_pitch": 0.038,
 		"recoil_yaw": 0.01,
 		"two_hand_recoil_mult": 0.45,
-		"shield_mult": 1.1,
+		"shield_mult": 1.15,
 		"muzzle_color": Color(1.0, 0.82, 0.35, 1.0),
 		"reticle_style": 2,
 		"haptic_amp": 0.68,
 		"haptic_dur": 0.05,
-		"desc": "右腰常驻高威力精密配枪，高爆头倍率，主武器空仓时拔枪瞬杀。"
+		"desc": "右胸快拔高威力精密配枪，入套 1.35 秒自动满膛装填，拔枪瞬杀。"
 	}
 }
 
-const PERKS := {
-	"arc_rounds": {
-		"id": "arc_rounds",
-		"name": "高压电弧弹头",
-		"rarity": "EPIC",
-		"color": Color(0.22, 0.85, 1.0),
-		"max_stacks": 3,
-		"desc": "命中敌人时向 5m 内另一名目标跃迁高压电弧，造成 55% 连锁伤害。"
-	},
-	"ricochet_core": {
-		"id": "ricochet_core",
-		"name": "智能跳弹钨芯",
-		"rarity": "RARE",
-		"color": Color(1.0, 0.75, 0.22),
-		"max_stacks": 2,
-		"desc": "子弹命中墙体或掩体时自动折射追踪 9m 内最近敌人，造成 75% 伤害。"
-	},
-	"headhunter": {
-		"id": "headhunter",
-		"name": "弱点超频协议",
-		"rarity": "LEGENDARY",
-		"color": Color(1.0, 0.34, 0.38),
-		"max_stacks": 3,
-		"desc": "爆头与核心弱点伤害 +65%，且弱点击杀立即向弹匣返还 3 发弹药。"
-	},
-	"nano_siphon": {
-		"id": "nano_siphon",
-		"name": "纳米虹吸涂层",
-		"rarity": "EPIC",
-		"color": Color(0.26, 0.96, 0.58),
-		"max_stacks": 3,
-		"desc": "每次击杀敌人立即回复 10 点生命并充能 16 点纳米护甲。"
-	},
-	"overclock_bolt": {
-		"id": "overclock_bolt",
-		"name": "超频双联扳机",
-		"rarity": "LEGENDARY",
-		"color": Color(1.0, 0.52, 0.16),
-		"max_stacks": 3,
-		"desc": "射速提升 22%，且每次开火有 30% 概率不耗弹并额外射出一发平行弹头。"
-	},
-	"armor_piercer": {
-		"id": "armor_piercer",
-		"name": "贫铀破盾穿甲芯",
-		"rarity": "RARE",
-		"color": Color(0.72, 0.56, 1.0),
-		"max_stacks": 3,
-		"desc": "对能量护盾与重甲伤害提升至 220%，且命中护盾时穿透 35% 伤害至本体。"
-	},
-	"mag_funnel": {
-		"id": "mag_funnel",
-		"name": "战术快手磁吸井",
-		"rarity": "RARE",
-		"color": Color(0.35, 0.82, 1.0),
-		"max_stacks": 2,
-		"desc": "弹匣装填磁吸判定扩大 65%，每次换弹完成后 4 秒内武器总伤害 +40%。"
-	},
-	"cluster_frag": {
-		"id": "cluster_frag",
-		"name": "集束电浆手雷",
-		"rarity": "EPIC",
-		"color": Color(1.0, 0.45, 0.2),
-		"max_stacks": 2,
-		"desc": "每房间手雷补给上限 +1，手雷引爆时分裂出 4 枚次级电浆爆弹。"
-	},
-	"combat_stim": {
-		"id": "combat_stim",
-		"name": "肾上腺素推进器",
-		"rarity": "RARE",
-		"color": Color(0.38, 1.0, 0.72),
-		"max_stacks": 2,
-		"desc": "击杀后 4.5 秒内移动速度提升 30%，并获得 25% 动态机动减伤。"
-	},
-	"gyro_stabilizer": {
-		"id": "gyro_stabilizer",
-		"name": "陀螺仪制退稳定器",
-		"rarity": "RARE",
-		"color": Color(0.55, 0.9, 1.0),
-		"max_stacks": 2,
-		"desc": "武器后坐力降低 55%，腰射与连发散布缩小 45%。"
-	},
-	"emp_reactive": {
-		"id": "emp_reactive",
-		"name": "电磁反应脉冲甲",
-		"rarity": "EPIC",
-		"color": Color(0.32, 0.68, 1.0),
-		"max_stacks": 2,
-		"desc": "护甲破碎瞬间释放 7m 全方位 EMP 冲击波，瘫痪敌军并清零周围敌方弹幕。"
-	},
-	"plasma_burn": {
-		"id": "plasma_burn",
-		"name": "高温等离子燃芯",
-		"rarity": "EPIC",
-		"color": Color(1.0, 0.38, 0.14),
-		"max_stacks": 3,
-		"desc": "命中附加 3.5 秒高温等离子灼烧，每秒造成 20 点无视护甲持续伤害。"
-	}
-}
+# Alias PERKS -> RelicCatalog.RELICS for backward compatibility with existing UI/tests while exposing all 56 relics!
+var PERKS: Dictionary:
+	get:
+		return RelicCatalog.RELICS
 
 const META_UPGRADES := {
 	"vital_armor": {
@@ -238,11 +146,12 @@ const META_UPGRADES := {
 		"max_level": 5,
 		"base_cost": 55,
 		"cost_step": 40,
-		"desc": "每清理一个房间自动回复 +16 生命，护甲脱战回充速度 +22%/级。"
+		"desc": "每清理一个节点自动回复 +16 生命，护甲脱战回充速度 +22%/级。"
 	}
 }
 
 var settings := {
+	"stance_mode": "standing",     # "standing" | "seated" (Seated adds virtual crouch toggle button & raised chest belt!)
 	"dominant_hand": "right",      # "right" | "left"
 	"reload_mode": "realistic",    # "realistic" | "quick"
 	"move_mode": "smooth_head",    # "smooth_head" | "smooth_hand" | "teleport"
@@ -250,17 +159,18 @@ var settings := {
 	"comfort_vignette": true,
 	"laser_sight": true,
 	"difficulty": 1,               # 1: Standard, 2: Veteran, 3: Overkill
-	"render_scale": 1.45,          # 1.0: 1504p, 1.25: 1880p, 1.45: 2180p Native Pico 4, 1.60: 2406p Supersampled
+	"render_scale": 1.45,          # 1.45x = Native ~2180x2180 on Pico 4
 	"player_height_offset": 0.0,
 	"master_volume": 0.9
 }
 
 # Persistent progression
-var aegis_cores: int = 100
+var aegis_cores: int = 120
 var total_runs: int = 0
 var victories: int = 0
 var best_score: int = 0
 var total_kills: int = 0
+var best_combo: int = 0
 var selected_primary_id: String = "carbine"
 var meta_levels := {
 	"vital_armor": 0,
@@ -269,35 +179,73 @@ var meta_levels := {
 	"field_regen": 0
 }
 
-# Current Roguelite Run State
+# Current Roguelite Run & Branching Map State
 var in_run: bool = false
+var is_room_combat_active: bool = false # False when room is cleared / in Shop / Campfire / Event -> enables Palm-Up Map!
 var current_sector: int = 1
 var current_room_index: int = 0
-const TOTAL_ROOMS_PER_RUN := 6 # Rooms 1-2: Sector 1 Cryo, Rooms 3-4: Sector 2 Hangar, Room 5: Elite Armory, Room 6: Reactor Boss!
+const TOTAL_ROOMS_PER_RUN := 9 # 9-Floor Branching Spire Campaign (Floors 1..8 branching Combat/Elite/Shop/Campfire/Event -> Floor 9 Boss!)
+var map_graph: Array = []      # Array of floors, each floor is Array of node dicts
+var current_map_node_id: String = ""
+var visited_map_node_ids: Array[String] = []
+
+var run_credits: int = 60
 var run_kills: int = 0
 var run_headshots: int = 0
 var run_score: int = 0
 var run_cores_earned: int = 0
-var active_perks := {} # perk_id -> stack_count
+var active_perks := {} # relic_id -> stack_count (1)
+
+# Temporary in-run upgrades from Campfire / Events / Relics
+var run_bonus_max_hp: float = 0.0
+var run_bonus_max_armor: float = 0.0
+var run_bonus_grenades: int = 0
+var run_weapon_calibrate_level: int = 0 # From Campfire/Event neural calibration
 
 # Live Player Combat Stats
 var max_hp: float = 100.0
 var hp: float = 100.0
 var max_armor: float = 60.0
 var armor: float = 60.0
+var overcharge_armor: float = 0.0 # Temporary over-shield from Shotgun Breach Momentum / Campfire
 var grenades: int = 2
 var max_grenades: int = 2
 var time_since_hit: float = 10.0
+
+# Dynamic Relic & Combat Runtime Timers / Stacks
 var reload_damage_buff_timer: float = 0.0
 var stim_buff_timer: float = 0.0
+var chrono_graze_timer: float = 0.0
+var chrono_graze_cooldown: float = 0.0
+var enemy_time_scale: float = 1.0 # 0.40 during Graze Bullet-Time (keeps VR head/hands at 100% 90Hz!)
+var phoenix_invuln_timer: float = 0.0
+var phoenix_charges: int = 0
+var crouch_charge_ready: bool = false
+var overlord_stacks: int = 0
+var overlord_timer: float = 0.0
+var overlord_lightning_accum: float = 0.0
+var hand_cannon_buff_timer: float = 0.0
+var carnage_auto_shotgun_timer: float = 0.0
+var grenade_kill_accum: int = 0
+var room_kill_counter: int = 0
+var emp_triggers_this_room: int = 0
+
+# Kill-streak combo system
+var combo_count: int = 0
+var combo_timer: float = 0.0
+var _last_emitted_armor_int: int = -1
 
 # Shooting range stats in Hub
 var range_hits: int = 0
 var range_headshots: int = 0
 var range_last_damage: float = 0.0
 var range_total_damage: float = 0.0
+var _hub_grenade_refill_timer: float = 0.0
+
+var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
+	_rng.randomize()
 	load_game()
 	recalculate_player_max_stats(true)
 
@@ -306,91 +254,147 @@ func _process(delta: float) -> void:
 		reload_damage_buff_timer = maxf(0.0, reload_damage_buff_timer - delta)
 	if stim_buff_timer > 0.0:
 		stim_buff_timer = maxf(0.0, stim_buff_timer - delta)
+	if hand_cannon_buff_timer > 0.0:
+		hand_cannon_buff_timer = maxf(0.0, hand_cannon_buff_timer - delta)
+	if carnage_auto_shotgun_timer > 0.0:
+		carnage_auto_shotgun_timer = maxf(0.0, carnage_auto_shotgun_timer - delta)
+	if phoenix_invuln_timer > 0.0:
+		phoenix_invuln_timer = maxf(0.0, phoenix_invuln_timer - delta)
+	if chrono_graze_cooldown > 0.0:
+		chrono_graze_cooldown = maxf(0.0, chrono_graze_cooldown - delta)
 
-	# Out-of-combat armor regeneration
-	time_since_hit += delta
-	if hp > 0.0 and armor < max_armor and time_since_hit >= 4.2:
-		var regen_mult := 1.0 + float(meta_levels.get("field_regen", 0)) * 0.22
-		armor = minf(max_armor, armor + 10.5 * regen_mult * delta)
-		stats_changed.emit()
-
-func recalculate_player_max_stats(full_restore: bool = false) -> void:
-	var armor_lv: int = int(meta_levels.get("vital_armor", 0))
-	max_hp = 100.0 + armor_lv * 20.0
-	max_armor = 60.0 + armor_lv * 20.0
-	max_grenades = 2 + get_perk_stacks("cluster_frag")
-	if full_restore:
-		hp = max_hp
-		armor = max_armor
-		grenades = max_grenades
+	if chrono_graze_timer > 0.0:
+		chrono_graze_timer = maxf(0.0, chrono_graze_timer - delta)
+		enemy_time_scale = 0.40
 	else:
-		hp = minf(hp, max_hp)
-		armor = minf(armor, max_armor)
-		grenades = mini(grenades, max_grenades)
-	stats_changed.emit()
+		enemy_time_scale = 1.0
+
+	if overlord_timer > 0.0:
+		overlord_timer -= delta
+		if overlord_timer <= 0.0:
+			overlord_stacks = 0
+
+	if combo_timer > 0.0:
+		combo_timer -= delta
+		if combo_timer <= 0.0:
+			combo_count = 0
+
+	# Hub infinite grenade practice auto-refill
+	if not in_run and grenades < max_grenades:
+		_hub_grenade_refill_timer += delta
+		if _hub_grenade_refill_timer >= 1.4:
+			_hub_grenade_refill_timer = 0.0
+			grenades = max_grenades
+			stats_changed.emit()
+
+	# Out-of-combat armor regeneration (throttled to integer boundary changes to avoid 90Hz Label3D rebuilds!)
+	time_since_hit += delta
+	if hp > 0.0 and armor < max_armor and time_since_hit >= 4.0:
+		var regen_mult := 1.0 + float(meta_levels.get("field_regen", 0)) * 0.22
+		armor = minf(max_armor, armor + 11.5 * regen_mult * delta)
+		var cur_int := int(ceil(armor))
+		if cur_int != _last_emitted_armor_int or is_equal_approx(armor, max_armor):
+			_last_emitted_armor_int = cur_int
+			stats_changed.emit()
+
+	if not is_room_combat_active and overcharge_armor > 0.0:
+		overcharge_armor = maxf(0.0, overcharge_armor - 4.0 * delta)
+
+func has_relic(relic_id: String) -> bool:
+	return int(active_perks.get(relic_id, 0)) > 0
 
 func get_perk_stacks(perk_id: String) -> int:
 	return int(active_perks.get(perk_id, 0))
 
 func add_perk(perk_id: String) -> void:
-	if not PERKS.has(perk_id):
+	if not RelicCatalog.RELICS.has(perk_id):
 		return
-	var cur := get_perk_stacks(perk_id)
-	var max_s: int = int(PERKS[perk_id]["max_stacks"])
-	active_perks[perk_id] = mini(max_s, cur + 1)
-	recalculate_player_max_stats(false)
-	if perk_id == "cluster_frag":
-		grenades = max_grenades
-	perks_changed.emit()
-	combat_message.emit("已装载战术芯片: " + str(PERKS[perk_id]["name"]), PERKS[perk_id]["color"])
+	active_perks[perk_id] = int(active_perks.get(perk_id, 0)) + 1
 
-func roll_perk_choices(count: int = 3) -> Array[String]:
-	var pool: Array[String] = []
-	for pid in PERKS.keys():
-		if get_perk_stacks(pid) < int(PERKS[pid]["max_stacks"]):
-			pool.append(pid)
-	pool.shuffle()
-	var result: Array[String] = []
-	for i in range(mini(count, pool.size())):
-		result.append(pool[i])
-	return result
+	# Immediate acquisition effects for special relics
+	if perk_id == "uni_phoenix_aegis_core":
+		phoenix_charges = maxi(1, phoenix_charges + 1)
+	elif perk_id == "uni_blackmarket_vip":
+		run_credits += 45
+
+	recalculate_player_max_stats(false)
+	if perk_id in ["sd_cluster_napalm", "sd_pocket_artillery"]:
+		grenades = max_grenades
+
+	perks_changed.emit()
+	stats_changed.emit()
+	var rinfo: Dictionary = RelicCatalog.RELICS[perk_id]
+	combat_message.emit("已装载藏品 [%s]: %s" % [RelicCatalog.RARITY_NAMES_ZH.get(rinfo["rarity"], ""), str(rinfo["name"])], RelicCatalog.get_relic_color(perk_id))
+
+func get_draft_choice_count() -> int:
+	return 4 if has_relic("uni_elite_trophy_hunter") else 3
+
+func roll_perk_choices(count: int = -1, is_elite: bool = false, filter_pool: String = "", min_rarity: String = "") -> Array[String]:
+	var c := get_draft_choice_count() if count <= 0 else count
+	return RelicCatalog.roll_weighted_relics(_rng, selected_primary_id, active_perks, c, is_elite, filter_pool, min_rarity)
+
+func recalculate_player_max_stats(full_restore: bool = false) -> void:
+	var armor_lv: int = int(meta_levels.get("vital_armor", 0))
+	max_hp = maxf(25.0, 100.0 + armor_lv * 20.0 + run_bonus_max_hp)
+	max_armor = maxf(10.0, 60.0 + armor_lv * 20.0 + run_bonus_max_armor)
+	var extra_nades := run_bonus_grenades + (1 if has_relic("sd_cluster_napalm") else 0) + (2 if has_relic("sd_pocket_artillery") else 0)
+	max_grenades = 2 + extra_nades
+	if full_restore:
+		hp = max_hp
+		armor = max_armor
+		overcharge_armor = 0.0
+		grenades = max_grenades
+	else:
+		hp = minf(hp, max_hp)
+		armor = minf(armor, max_armor)
+		grenades = mini(grenades, max_grenades)
+	_last_emitted_armor_int = int(ceil(armor))
+	stats_changed.emit()
+
+func add_overcharge_armor(amount: float, cap: float = 40.0) -> void:
+	if armor < max_armor:
+		var fill := minf(max_armor - armor, amount)
+		armor += fill
+		amount -= fill
+	if amount > 0.0:
+		overcharge_armor = minf(cap, overcharge_armor + amount)
+	var cur_int := int(ceil(armor + overcharge_armor))
+	if cur_int != _last_emitted_armor_int:
+		_last_emitted_armor_int = cur_int
+		stats_changed.emit()
 
 func get_effective_mag_size(weapon_id: String) -> int:
+	if weapon_id == "pistol" and has_relic("sd_judgement_handcannon"):
+		return 6
 	var base_mag: int = int(WEAPONS[weapon_id]["mag_size"])
-	var mult := 1.0 + float(meta_levels.get("mag_capacity", 0)) * 0.15
+	var mult := 1.0 + float(meta_levels.get("mag_capacity", 0)) * 0.15 + float(run_weapon_calibrate_level) * 0.20
 	return maxi(2, int(round(base_mag * mult)))
 
-func get_weapon_damage_multiplier() -> float:
-	var mult := 1.0 + float(meta_levels.get("ballistic_comp", 0)) * 0.10
-	if reload_damage_buff_timer > 0.0:
-		mult *= (1.0 + 0.40 * get_perk_stacks("mag_funnel"))
+func get_weapon_damage_multiplier(weapon_id: String = "") -> float:
+	var mult := 1.0 + float(meta_levels.get("ballistic_comp", 0)) * 0.10 + float(run_weapon_calibrate_level) * 0.18
+	if hand_cannon_buff_timer > 0.0 and weapon_id != "pistol":
+		mult *= 1.50
 	return mult
 
 func get_recoil_multiplier() -> float:
-	var mult := maxf(0.35, 1.0 - float(meta_levels.get("ballistic_comp", 0)) * 0.08)
-	var gyro := get_perk_stacks("gyro_stabilizer")
-	if gyro > 0:
-		mult *= pow(0.45, gyro)
-	return mult
+	return maxf(0.35, 1.0 - float(meta_levels.get("ballistic_comp", 0)) * 0.08)
 
 func get_fire_rate_interval(weapon_id: String) -> float:
-	var base_interval: float = float(WEAPONS[weapon_id]["fire_rate"])
-	var oc := get_perk_stacks("overclock_bolt")
-	if oc > 0:
-		base_interval /= (1.0 + 0.22 * oc)
-	return maxf(0.038, base_interval)
+	if weapon_id == "shotgun" and carnage_auto_shotgun_timer > 0.0:
+		return 0.23
+	return maxf(0.032, float(WEAPONS[weapon_id]["fire_rate"]))
 
 func get_difficulty_enemy_hp_mult() -> float:
 	match int(settings.get("difficulty", 1)):
 		2: return 1.32
-		3: return 1.72
+		3: return 1.70
 		_: return 1.0
 
 func get_difficulty_damage_mult() -> float:
 	match int(settings.get("difficulty", 1)):
-		2: return 1.25
-		3: return 1.55
-		_: return 0.90
+		2: return 1.22
+		3: return 1.52
+		_: return 0.88
 
 func get_difficulty_name() -> String:
 	match int(settings.get("difficulty", 1)):
@@ -400,85 +404,194 @@ func get_difficulty_name() -> String:
 
 func start_new_run() -> void:
 	in_run = true
+	is_room_combat_active = false
 	total_runs += 1
 	current_room_index = 1
 	current_sector = 1
+	run_credits = 65
 	run_kills = 0
 	run_headshots = 0
 	run_score = 0
 	run_cores_earned = 0
+	run_bonus_max_hp = 0.0
+	run_bonus_max_armor = 0.0
+	run_bonus_grenades = 0
+	run_weapon_calibrate_level = 0
 	active_perks.clear()
+	visited_map_node_ids.clear()
+	current_map_node_id = ""
+
 	reload_damage_buff_timer = 0.0
 	stim_buff_timer = 0.0
+	chrono_graze_timer = 0.0
+	enemy_time_scale = 1.0
+	phoenix_invuln_timer = 0.0
+	phoenix_charges = 0
+	overlord_stacks = 0
+	overlord_timer = 0.0
+	combo_count = 0
+	combo_timer = 0.0
 	recalculate_player_max_stats(true)
 	perks_changed.emit()
 	save_game()
 
-func on_room_cleared() -> void:
+func on_room_entered() -> void:
+	room_kill_counter = 0
+	emp_triggers_this_room = 0
+	if current_room_index in [4, 7] and has_relic("uni_phoenix_aegis_core"):
+		phoenix_charges = maxi(1, phoenix_charges)
+
+func on_room_cleared(is_elite_node: bool = false) -> void:
+	is_room_combat_active = false
 	var heal_lv: int = int(meta_levels.get("field_regen", 0))
 	var heal_amount := 12.0 + heal_lv * 16.0
 	hp = minf(max_hp, hp + heal_amount)
 	armor = max_armor
 	grenades = max_grenades
-	var room_cores := 22 + current_room_index * 10 + int(settings.get("difficulty", 1)) * 8
+
+	var earned_credits := (82 if is_elite_node else 38) + current_room_index * 4
+	if is_elite_node and has_relic("uni_elite_trophy_hunter"):
+		earned_credits += 65
+		run_bonus_max_armor += 25.0
+		recalculate_player_max_stats(false)
+		armor = max_armor
+	run_credits += earned_credits
+
+	var room_cores := (36 if is_elite_node else 20) + current_room_index * 6 + int(settings.get("difficulty", 1)) * 6
 	run_cores_earned += room_cores
 	aegis_cores += room_cores
-	run_score += 250 * current_room_index * int(settings.get("difficulty", 1))
+	run_score += (450 if is_elite_node else 250) * current_room_index * int(settings.get("difficulty", 1))
 	stats_changed.emit()
+	map_updated.emit()
 	save_game()
 
-func on_enemy_killed(was_headshot: bool, score_value: int = 100) -> void:
+func trigger_graze_bullet_time() -> bool:
+	if not has_relic("uni_graze_chrono") or chrono_graze_cooldown > 0.0 or chrono_graze_timer > 0.0:
+		return false
+	chrono_graze_timer = 2.2
+	chrono_graze_cooldown = 4.5
+	enemy_time_scale = 0.40
+	AudioManager.play_2d("chrono_slow", 0.0, 1.0)
+	combat_message.emit("⚡ 擦弹神经超频 — 敌军弹幕时间减缓 60%！", Color(0.25, 0.94, 1.0))
+	return true
+
+func on_enemy_killed(was_headshot: bool, score_value: int = 100, death_pos: Vector3 = Vector3.ZERO) -> void:
 	run_kills += 1
+	room_kill_counter += 1
 	total_kills += 1
 	if was_headshot:
 		run_headshots += 1
+
+	# Kill-streak combo medal system!
+	combo_count += 1
+	combo_timer = 4.4
+	if combo_count > best_combo:
+		best_combo = combo_count
+
+	var combo_bonus := 0
+	if combo_count == 2:
+		combo_bonus = 50
+		AudioManager.play_2d("ui_upgrade", -3.0, 1.08)
+		combat_message.emit("⚡ 双重突击 DOUBLE BREACH! (+50)", Color(0.35, 0.94, 1.0))
+	elif combo_count == 3:
+		combo_bonus = 120
+		AudioManager.play_2d("ui_upgrade", -2.0, 1.16)
+		combat_message.emit("🔥 三连歼灭 TRIPLE TAKEDOWN! (+120)", Color(1.0, 0.72, 0.20))
+	elif combo_count == 4:
+		combo_bonus = 220
+		AudioManager.play_2d("ui_upgrade", -1.0, 1.24)
+		combat_message.emit("💠 四连超频 QUAD OVERCLOCK! (+220)", Color(0.82, 0.45, 1.0))
+	elif combo_count >= 5:
+		combo_bonus = 350
+		AudioManager.play_2d("ui_upgrade", 0.0, 1.32)
+		combat_message.emit("👑 神盾清场协议 AEGIS RAMPAGE x%d! (+350)" % combo_count, Color(1.0, 0.48, 0.16))
+
 	var diff_mult: int = int(settings.get("difficulty", 1))
-	run_score += score_value * diff_mult + (50 if was_headshot else 0)
+	run_score += (score_value + combo_bonus) * diff_mult + (60 if was_headshot else 0)
 	if run_score > best_score:
 		best_score = run_score
 
-	var siphon := get_perk_stacks("nano_siphon")
-	if siphon > 0:
-		hp = minf(max_hp, hp + 10.0 * siphon)
-		armor = minf(max_armor, armor + 16.0 * siphon)
+	# Universal Scavenger Magnet (#47)
+	if has_relic("uni_scavenger_magnet"):
+		hp = minf(max_hp, hp + 9.0)
+		armor = minf(max_armor, armor + 16.0)
+		if _rng.randf() < 0.30:
+			run_credits += 8
 
-	var stim := get_perk_stacks("combat_stim")
-	if stim > 0:
+	# Universal Nanite Heal Zone (#51): every 3 kills drop tactical healing/burn aura!
+	if has_relic("uni_nanite_heal_zone") and (room_kill_counter % 3 == 0):
+		VFXPool.spawn_ground_hazard("heal_zone", death_pos, 2.6, 6.0, 10.0)
+
+	# Pocket Artillery (#44): print +1 grenade every 3 kills
+	if has_relic("sd_pocket_artillery"):
+		grenade_kill_accum += 1
+		if grenade_kill_accum >= 3:
+			grenade_kill_accum = 0
+			grenades = mini(max_grenades, grenades + 1)
+
+	# Overlord Exo-Link (#56): stacking rampage tiers 1..5
+	if has_relic("uni_overlord_exo_link"):
+		overlord_stacks = mini(5, overlord_stacks + 1)
+		overlord_timer = 7.5
 		stim_buff_timer = 4.5
+		if overlord_stacks >= 5:
+			hp = minf(max_hp, hp + 12.0)
+			armor = minf(max_armor, armor + 20.0)
 
 	stats_changed.emit()
 
 func apply_player_damage(raw_amount: float) -> Dictionary:
-	if hp <= 0.0:
-		return {"died": false, "emp_triggered": false}
+	if hp <= 0.0 or phoenix_invuln_timer > 0.0:
+		return {"died": false, "emp_triggered": false, "phoenix_triggered": false}
+
 	var amount := raw_amount * get_difficulty_damage_mult()
-	if stim_buff_timer > 0.0:
+	if stim_buff_timer > 0.0 or overlord_stacks >= 2:
 		amount *= 0.75
 	time_since_hit = 0.0
 
+	if overcharge_armor > 0.0:
+		var o_abs := minf(overcharge_armor, amount)
+		overcharge_armor -= o_abs
+		amount -= o_abs
+
 	var emp_triggered := false
-	if armor > 0.0:
+	if armor > 0.0 and amount > 0.0:
 		var prev_armor := armor
-		var absorbed := minf(armor, amount * 0.82)
+		var absorbed := minf(armor, amount * 0.84)
 		armor -= absorbed
 		amount -= absorbed
-		if prev_armor > 0.0 and armor <= 0.01:
+		if prev_armor > 0.0 and armor <= 0.05:
 			armor = 0.0
-			if get_perk_stacks("emp_reactive") > 0:
+			if has_relic("uni_emp_reactive_plate") and emp_triggers_this_room < 2:
+				emp_triggers_this_room += 1
 				emp_triggered = true
 
-	hp = maxf(0.0, hp - amount)
+	hp -= amount
+
+	# Phoenix Aegis Core (#55): cheat death & unleash Solar Flare Nova!
+	if hp <= 0.0 and has_relic("uni_phoenix_aegis_core") and phoenix_charges > 0:
+		phoenix_charges -= 1
+		hp = minf(max_hp, 50.0)
+		armor = max_armor
+		phoenix_invuln_timer = 3.5
+		_last_emitted_armor_int = int(ceil(armor))
+		stats_changed.emit()
+		return {"died": false, "emp_triggered": true, "phoenix_triggered": true}
+
+	hp = maxf(0.0, hp)
+	_last_emitted_armor_int = int(ceil(armor))
 	stats_changed.emit()
-	return {"died": hp <= 0.0, "emp_triggered": emp_triggered}
+	return {"died": hp <= 0.0, "emp_triggered": emp_triggered, "phoenix_triggered": false}
 
 func finish_run(victory: bool) -> void:
 	in_run = false
+	is_room_combat_active = false
 	if victory:
 		victories += 1
-		var bonus := 120 * int(settings.get("difficulty", 1))
+		var bonus := 140 * int(settings.get("difficulty", 1))
 		run_cores_earned += bonus
 		aegis_cores += bonus
-		run_score += 1500 * int(settings.get("difficulty", 1))
+		run_score += 2000 * int(settings.get("difficulty", 1))
 	if run_score > best_score:
 		best_score = run_score
 	save_game()
@@ -514,19 +627,24 @@ func update_setting(key: String, value: Variant) -> void:
 
 func save_game() -> void:
 	var payload := {
+		"schema_version": 2,
 		"aegis_cores": aegis_cores,
 		"total_runs": total_runs,
 		"victories": victories,
 		"best_score": best_score,
 		"total_kills": total_kills,
+		"best_combo": best_combo,
 		"selected_primary_id": selected_primary_id,
 		"meta_levels": meta_levels,
 		"settings": settings
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var tmp_path := SAVE_PATH + ".tmp"
+	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(payload, "\t"))
+		f.flush()
 		f.close()
+		DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp_path), ProjectSettings.globalize_path(SAVE_PATH))
 
 func load_game() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
@@ -540,11 +658,12 @@ func load_game() -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	var d: Dictionary = parsed
-	aegis_cores = int(d.get("aegis_cores", aegis_cores))
-	total_runs = int(d.get("total_runs", total_runs))
-	victories = int(d.get("victories", victories))
-	best_score = int(d.get("best_score", best_score))
-	total_kills = int(d.get("total_kills", total_kills))
+	aegis_cores = maxi(0, int(d.get("aegis_cores", aegis_cores)))
+	total_runs = maxi(0, int(d.get("total_runs", total_runs)))
+	victories = maxi(0, int(d.get("victories", victories)))
+	best_score = maxi(0, int(d.get("best_score", best_score)))
+	total_kills = maxi(0, int(d.get("total_kills", total_kills)))
+	best_combo = maxi(0, int(d.get("best_combo", best_combo)))
 	selected_primary_id = str(d.get("selected_primary_id", selected_primary_id))
 	if not WEAPONS.has(selected_primary_id) or WEAPONS[selected_primary_id]["slot"] != "primary":
 		selected_primary_id = "carbine"
@@ -553,7 +672,17 @@ func load_game() -> void:
 			if d["meta_levels"].has(k):
 				meta_levels[k] = clampi(int(d["meta_levels"][k]), 0, int(META_UPGRADES[k]["max_level"]))
 	if typeof(d.get("settings")) == TYPE_DICTIONARY:
+		var sd: Dictionary = d["settings"]
 		for k in settings.keys():
-			if d["settings"].has(k):
-				settings[k] = d["settings"][k]
+			if sd.has(k):
+				var def_val: Variant = settings[k]
+				match typeof(def_val):
+					TYPE_BOOL: settings[k] = bool(sd[k])
+					TYPE_INT: settings[k] = int(round(float(sd[k])))
+					TYPE_FLOAT: settings[k] = float(sd[k])
+					TYPE_STRING: settings[k] = str(sd[k])
+	settings["difficulty"] = clampi(int(settings["difficulty"]), 1, 3)
+	settings["render_scale"] = clampf(float(settings["render_scale"]), 1.0, 1.75)
+	if not (str(settings["stance_mode"]) in ["standing", "seated"]):
+		settings["stance_mode"] = "standing"
 	AudioServer.set_bus_volume_db(0, linear_to_db(clampf(float(settings.get("master_volume", 0.9)), 0.05, 1.0)))

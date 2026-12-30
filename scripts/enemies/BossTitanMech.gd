@@ -1,16 +1,13 @@
 class_name BossTitanMech
 extends Node3D
-## Sector 03 Final Boss: TITAN-09 JUDICATOR Heavy Siege Mech
-## Multi-phase VR Boss featuring:
-## - Destructible Left & Right Shoulder Pylons
-## - Sweeping Gatling Plasma Barrage (forces tactical cover movement)
-## - Ground-telegraphed Plasma Mortar Strikes (red warning ring before detonation)
-## - Sliding Chest Armor Hatch revealing the 3.0x Critical Overheated Reactor Core!
+## Final Boss Option A: TITAN-09 JUDICATOR Heavy Siege Mech
+## Multi-phase VR Boss featuring destructible Shoulder Pylons, Gatling Sweep, Telegraphed Mortars,
+## Sliding Chest Armor Hatch revealing the 3.0x Critical Reactor Core, and full v2.0 Relic status compatibility.
 
 signal boss_defeated
 
-var max_hp: float = 1650.0
-var hp: float = 1650.0
+var max_hp: float = 1750.0
+var hp: float = 1750.0
 var left_pylon_hp: float = 280.0
 var right_pylon_hp: float = 280.0
 var is_dead: bool = false
@@ -28,26 +25,35 @@ var core_mesh: MeshInstance3D
 var boss_hp_bar: MeshInstance3D
 var boss_status_label: Label3D
 
-# Phase & Attack state machine
 enum Phase { GATLING_SWEEP, MORTAR_SALVO, CORE_EXPOSED }
 var _phase: Phase = Phase.GATLING_SWEEP
 var _phase_timer: float = 3.2
 var _fire_accum: float = 0.0
 var _walk_cycle: float = 0.0
 var _stun_timer: float = 0.0
+var _cryo_frozen_timer: float = 0.0
 var _burn_dps: float = 0.0
 var _burn_timer: float = 0.0
+var _neuro_toxin_stacks: int = 0
+var _toxin_accum: float = 0.0
+var _resonance_spikes: int = 0
+var _flechette_embedded: bool = false
 var _active_mortars: Array[Dictionary] = []
+var _move_query := PhysicsRayQueryParameters3D.new()
+
+func _init() -> void:
+	_move_query.collision_mask = (1 << 0)
 
 func setup_boss(spawn_pos: Vector3, player_ref: Node3D) -> void:
 	target_player = player_ref
 	global_position = spawn_pos
 	add_to_group("enemies")
+	add_to_group("bosses")
 	var diff := GameData.get_difficulty_enemy_hp_mult()
-	max_hp = 1650.0 * diff
+	max_hp = 1750.0 * diff
 	hp = max_hp
-	left_pylon_hp = 260.0 * diff
-	right_pylon_hp = 260.0 * diff
+	left_pylon_hp = 270.0 * diff
+	right_pylon_hp = 270.0 * diff
 	_build_mech_geometry()
 
 func _build_mech_geometry() -> void:
@@ -55,20 +61,12 @@ func _build_mech_geometry() -> void:
 	visual_root.scale = Vector3(1.22, 1.22, 1.22)
 	add_child(visual_root)
 
-	var boss_light := OmniLight3D.new()
-	boss_light.position = Vector3(0, 2.4, -1.2)
-	boss_light.light_color = Color(1.0, 0.45, 0.16)
-	boss_light.light_energy = 2.0
-	boss_light.omni_range = 10.0
-	visual_root.add_child(boss_light)
-
 	var mat_hull := MaterialFactory.mat_dark_armor(Color(0.16, 0.18, 0.23))
 	var mat_heavy := MaterialFactory.mat_lab_wall(Color(0.36, 0.39, 0.45), Vector3(2, 2, 1))
 	var mat_hazard := MaterialFactory.mat_hazard(Vector3(2, 1, 1))
 	var mat_red := MaterialFactory.mat_neon(Color(1.0, 0.22, 0.14), 3.0)
 	var mat_amber := MaterialFactory.mat_neon(Color(1.0, 0.65, 0.12), 2.8)
 
-	# Heavy Reverse-Jointed Mech Legs (3.5m total height)
 	for sx in [-0.58, 0.58]:
 		WeaponMeshBuilder._add_box(visual_root, Vector3(0.42, 0.18, 0.62), Vector3(sx, 0.09, 0), mat_hull)
 		WeaponMeshBuilder._add_box(visual_root, Vector3(0.32, 1.25, 0.38), Vector3(sx, 0.75, 0.05), mat_heavy)
@@ -76,25 +74,19 @@ func _build_mech_geometry() -> void:
 	WeaponMeshBuilder._add_box(visual_root, Vector3(1.25, 0.32, 0.75), Vector3(0, 1.42, 0), mat_hull)
 	_add_hitbox(visual_root, "armor", Vector3(1.55, 1.50, 0.80), Vector3(0, 0.78, 0))
 
-	# Rotating Upper Torso Chassis
 	torso_pivot = Node3D.new()
 	torso_pivot.position = Vector3(0, 1.62, 0)
 	visual_root.add_child(torso_pivot)
 
 	WeaponMeshBuilder._add_box(torso_pivot, Vector3(1.48, 1.25, 0.92), Vector3(0, 0.64, 0), mat_heavy)
 	WeaponMeshBuilder._add_box(torso_pivot, Vector3(1.52, 0.16, 0.96), Vector3(0, 0.12, 0), mat_hazard)
-	# Command Head Visor
 	WeaponMeshBuilder._add_box(torso_pivot, Vector3(0.56, 0.32, 0.48), Vector3(0, 1.38, -0.15), mat_hull)
 	WeaponMeshBuilder._add_box(torso_pivot, Vector3(0.48, 0.10, 0.12), Vector3(0, 1.38, -0.38), mat_red)
 	_add_hitbox(torso_pivot, "armor", Vector3(1.48, 1.32, 0.92), Vector3(0, 0.66, 0))
 	_add_hitbox(torso_pivot, "head", Vector3(0.54, 0.34, 0.48), Vector3(0, 1.38, -0.15))
 
-	# Glowing Overheated Reactor Core inside Chest + Sliding Blast Doors!
 	core_mesh = MeshInstance3D.new()
-	var c_sph := SphereMesh.new()
-	c_sph.radius = 0.28
-	c_sph.height = 0.56
-	core_mesh.mesh = c_sph
+	core_mesh.mesh = MaterialFactory.make_low_sphere(0.28, 12, 6)
 	core_mesh.position = Vector3(0, 0.68, -0.36)
 	core_mesh.material_override = MaterialFactory.mat_neon(Color(1.0, 0.36, 0.08), 4.2)
 	torso_pivot.add_child(core_mesh)
@@ -112,7 +104,6 @@ func _build_mech_geometry() -> void:
 	torso_pivot.add_child(chest_door_right)
 	WeaponMeshBuilder._add_box(chest_door_right, Vector3(0.36, 0.58, 0.08), Vector3.ZERO, mat_hazard)
 
-	# Destructible Left & Right Shoulder Pylon Weakpoints
 	left_pylon_node = Node3D.new()
 	left_pylon_node.position = Vector3(-0.88, 1.36, 0.0)
 	torso_pivot.add_child(left_pylon_node)
@@ -127,7 +118,6 @@ func _build_mech_geometry() -> void:
 	WeaponMeshBuilder._add_box(right_pylon_node, Vector3(0.24, 0.28, 0.50), Vector3.ZERO, mat_amber)
 	_add_hitbox(right_pylon_node, "right_pylon", Vector3(0.42, 0.48, 0.52), Vector3.ZERO)
 
-	# Left Arm Rotary Gatling Assembly & Right Arm Plasma Mortar Cannon
 	gatling_barrel = Node3D.new()
 	gatling_barrel.position = Vector3(0.98, 0.62, -0.55)
 	torso_pivot.add_child(gatling_barrel)
@@ -142,7 +132,6 @@ func _build_mech_geometry() -> void:
 	WeaponMeshBuilder._add_box(mortar_arm, Vector3(0.34, 0.36, 0.85), Vector3.ZERO, mat_hull)
 	WeaponMeshBuilder._add_cyl_z(mortar_arm, 0.11, 0.65, Vector3(0, 0, -0.45), mat_red)
 
-	# Floating Giant Boss Holo Health Bar
 	var bar_root := Node3D.new()
 	bar_root.position = Vector3(0, 2.15, 0)
 	torso_pivot.add_child(bar_root)
@@ -178,10 +167,11 @@ func _add_hitbox(parent: Node3D, zone: String, sz: Vector3, pos: Vector3) -> Are
 	parent.add_child(a)
 	return a
 
-func _physics_process(delta: float) -> void:
+func _physics_process(raw_delta: float) -> void:
 	if is_dead:
 		return
 
+	var delta := raw_delta * GameData.enemy_time_scale
 	_update_mortars(delta)
 
 	if _burn_timer > 0.0:
@@ -191,6 +181,21 @@ func _physics_process(delta: float) -> void:
 		if hp <= 0.0:
 			_die()
 			return
+
+	if _neuro_toxin_stacks > 0:
+		_toxin_accum += delta
+		if _toxin_accum >= 0.5:
+			var t_dt := _toxin_accum
+			_toxin_accum = 0.0
+			hp -= float(_neuro_toxin_stacks) * 6.0 * t_dt
+			_refresh_boss_bar()
+			if hp <= 0.0:
+				_die()
+				return
+
+	if _cryo_frozen_timer > 0.0:
+		_cryo_frozen_timer -= delta * 1.4
+		return
 
 	if _stun_timer > 0.0:
 		_stun_timer -= delta
@@ -206,13 +211,11 @@ func _physics_process(delta: float) -> void:
 		var yaw := atan2(-flat.x, -flat.z)
 		rotation.y = lerp_angle(rotation.y, yaw, delta * 2.2)
 
-	# Slow ominous patrol strafe
 	_walk_cycle += delta * 1.1
 	var strafe := global_transform.basis.x * sin(_walk_cycle) * 1.15 * delta
-	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.2, 0), global_position + Vector3(0, 1.2, 0) + strafe.normalized() * 1.4)
-	q.collision_mask = (1 << 0)
-	if space.intersect_ray(q).is_empty():
+	_move_query.from = global_position + Vector3(0, 1.2, 0)
+	_move_query.to = global_position + Vector3(0, 1.2, 0) + strafe.normalized() * 1.4
+	if get_world_3d().direct_space_state.intersect_ray(_move_query).is_empty():
 		global_position += strafe
 
 	_phase_timer -= delta
@@ -235,7 +238,7 @@ func _physics_process(delta: float) -> void:
 			if _phase_timer <= 0.0:
 				_phase = Phase.CORE_EXPOSED
 				_phase_timer = 4.6
-				boss_status_label.text = "TITAN-09 [反应堆过热核心暴露!!]"
+				HoloUI.set_label_text(boss_status_label, "TITAN-09 [反应堆过热核心暴露!!]")
 				boss_status_label.modulate = Color(1.0, 0.78, 0.18)
 				AudioManager.play_3d("shield_break", core_mesh.global_position, 1.5, 0.1)
 
@@ -245,7 +248,7 @@ func _physics_process(delta: float) -> void:
 			if _phase_timer <= 0.0:
 				_phase = Phase.GATLING_SWEEP
 				_phase_timer = 3.8
-				boss_status_label.text = "TITAN-09 审判者重装机甲"
+				HoloUI.set_label_text(boss_status_label, "TITAN-09 审判者重装机甲")
 				boss_status_label.modulate = Color(1.0, 0.38, 0.24)
 
 func _set_core_doors_open(open_state: bool, delta: float) -> void:
@@ -299,10 +302,10 @@ func _update_mortars(delta: float) -> void:
 
 func on_hitbox_shot(zone: String, base_dmg: float, hs_mult: float, _shield_mult: float, hit_pos: Vector3, hit_normal: Vector3, _dir: Vector3) -> Dictionary:
 	if is_dead:
-		return {"killed": false, "crit": false}
+		return {"killed": false, "crit": false, "shield": false}
 
-	var is_crit := false
-	var mult := 0.72 # Heavy frontal armor damage reduction unless hitting weakpoints or armor piercer!
+	var is_crit := (_cryo_frozen_timer > 0.0)
+	var mult := 0.75
 	if GameData.get_perk_stacks("armor_piercer") > 0:
 		mult = 1.15
 
@@ -317,19 +320,13 @@ func on_hitbox_shot(zone: String, base_dmg: float, hs_mult: float, _shield_mult:
 		mult = 1.65
 		left_pylon_hp -= base_dmg * mult
 		if left_pylon_hp <= 0.0 and is_instance_valid(left_pylon_node):
-			AudioManager.play_3d("explosion", hit_pos, 1.5, 0.05)
-			VFXPool.spawn_shockwave(hit_pos, 2.2, Color(1.0, 0.55, 0.15), 0.3)
-			left_pylon_node.queue_free()
-			_force_core_stagger()
+			_shatter_pylon(left_pylon_node, hit_pos)
 	elif zone == "right_pylon" and right_pylon_hp > 0.0:
 		is_crit = true
 		mult = 1.65
 		right_pylon_hp -= base_dmg * mult
 		if right_pylon_hp <= 0.0 and is_instance_valid(right_pylon_node):
-			AudioManager.play_3d("explosion", hit_pos, 1.5, 0.05)
-			VFXPool.spawn_shockwave(hit_pos, 2.2, Color(1.0, 0.55, 0.15), 0.3)
-			right_pylon_node.queue_free()
-			_force_core_stagger()
+			_shatter_pylon(right_pylon_node, hit_pos)
 
 	var dmg := base_dmg * mult
 	hp -= dmg
@@ -346,14 +343,49 @@ func on_hitbox_shot(zone: String, base_dmg: float, hs_mult: float, _shield_mult:
 	_refresh_boss_bar()
 	if hp <= 0.0:
 		_die()
-		return {"killed": true, "crit": is_crit}
-	return {"killed": false, "crit": is_crit}
+		return {"killed": true, "crit": is_crit, "shield": false}
+	return {"killed": false, "crit": is_crit, "shield": false}
+
+func _shatter_pylon(pylon: Node3D, hit_pos: Vector3) -> void:
+	AudioManager.play_3d("explosion", hit_pos, 1.5, 0.05)
+	VFXPool.spawn_shockwave(hit_pos, 2.4, Color(1.0, 0.55, 0.15), 0.3)
+	pylon.queue_free()
+	_force_core_stagger()
+	if GameData.has_relic("sg_shield_shatter_nova"):
+		apply_direct_perk_damage(165.0, Color(0.25, 0.95, 1.0))
 
 func _force_core_stagger() -> void:
 	_phase = Phase.CORE_EXPOSED
 	_phase_timer = 5.2
-	boss_status_label.text = "TITAN-09 [护甲发生器损毁 - 核心暴露!]"
+	HoloUI.set_label_text(boss_status_label, "TITAN-09 [护甲发生器损毁 - 核心暴露!]")
 	boss_status_label.modulate = Color(1.0, 0.78, 0.18)
+
+func strip_all_shields() -> void:
+	_force_core_stagger()
+
+func apply_cryo_freeze(duration: float) -> void:
+	_cryo_frozen_timer = maxf(_cryo_frozen_timer, duration * 0.5)
+
+func apply_flechette_embed() -> void:
+	_flechette_embedded = true
+
+func try_detonate_flechette() -> void:
+	if _flechette_embedded and not is_dead:
+		_flechette_embedded = false
+		apply_direct_perk_damage(95.0, Color(1.0, 0.55, 0.18))
+
+func add_resonance_spike() -> bool:
+	if is_dead:
+		return false
+	_resonance_spikes += 1
+	if _resonance_spikes >= 5:
+		_resonance_spikes = 0
+		apply_direct_perk_damage(115.0, Color(0.86, 0.42, 1.0))
+		return true
+	return false
+
+func add_neuro_toxin(stacks: int) -> void:
+	_neuro_toxin_stacks = clampi(_neuro_toxin_stacks + stacks, 0, 12)
 
 func apply_direct_perk_damage(dmg: float, col: Color) -> void:
 	if is_dead:
@@ -367,6 +399,9 @@ func apply_direct_perk_damage(dmg: float, col: Color) -> void:
 func apply_explosion_damage(dmg: float, _origin: Vector3) -> void:
 	if is_dead:
 		return
+	if _flechette_embedded:
+		_flechette_embedded = false
+		dmg += 95.0
 	hp -= dmg * 1.25
 	VFXPool.spawn_damage_number(global_position + Vector3(0, 2.6, 0), "重爆 %d!" % int(round(dmg * 1.25)), Color(1.0, 0.55, 0.15), true)
 	_refresh_boss_bar()
@@ -377,9 +412,10 @@ func apply_plasma_burn(dps: float, duration: float) -> void:
 	_burn_dps = maxf(_burn_dps, dps)
 	_burn_timer = maxf(_burn_timer, duration)
 
-func apply_emp_stun(duration: float, emp_dmg: float) -> void:
-	_stun_timer = maxf(_stun_timer, duration * 0.5)
-	apply_direct_perk_damage(emp_dmg, Color(0.28, 0.90, 1.0))
+func apply_emp_stun(duration: float, emp_dmg: float = 0.0) -> void:
+	_stun_timer = maxf(_stun_timer, duration * 0.45)
+	if emp_dmg > 0.0:
+		apply_direct_perk_damage(emp_dmg, Color(0.28, 0.90, 1.0))
 
 func _refresh_boss_bar() -> void:
 	if is_instance_valid(boss_hp_bar):
@@ -400,6 +436,6 @@ func _die() -> void:
 	AudioManager.play_3d("explosion", center, 3.5, 0.02)
 	VFXPool.spawn_shockwave(center, 6.8, Color(1.0, 0.52, 0.12), 0.55)
 	VFXPool.spawn_impact_sparks(center, Vector3.UP, Color(1.0, 0.75, 0.2), 26, 10.5)
-	GameData.on_enemy_killed(true, 1200)
+	GameData.on_enemy_killed(true, 1400, global_position)
 	boss_defeated.emit()
 	queue_free()
