@@ -1,4 +1,4 @@
-# AEGIS PROTOCOL: BREACH v2.0（神盾协议：突入）
+# AEGIS PROTOCOL: BREACH v2.1（神盾协议：突入）
 > **专为 PICO 4 独立 VR 头显深度定制的发售级硬核战术肉鸽（Roguelite）第一人称枪战游戏**
 > Engine: **Godot 4.6.2** | XR Runtime: **OpenXR 1.0 (`GodotOpenXRPico` Vendor Loader)** | Target: **PICO 4 (ARM64, 1.45x `2180×2180` 原生超清零边缘像素化, 72Hz/90Hz, 4x MSAA)**
 
@@ -20,6 +20,12 @@ adb install -r build/AegisProtocol-Pico4-Release.apk
 ```
 
 ---
+
+## v2.1 性能优化
+- 注视点渲染（foveation）开启 + 四档画质（performance/balanced/high/ultra），默认 render_scale 1.45→1.25
+- 敌人子弹对象池（48 预分配）、追踪导弹/地面危害节点复用
+- 活跃敌人注册表替代 get_nodes_in_group 热循环；共享单位 BoxMesh + 天花板梁/霓虹 MultiMesh 批处理
+- debug 版 [PERF] 帧时间日志（p50/p99/max/draw calls）
 
 ## 二、v2.0 重大进化总览
 

@@ -156,9 +156,8 @@ static func set_panel_interactive(node: Node, interactive: bool) -> void:
 
 static func _add_bar(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = size
-	m.mesh = b
+	m.mesh = MaterialFactory.shared_unit_box()
+	m.scale = size
 	m.position = pos
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

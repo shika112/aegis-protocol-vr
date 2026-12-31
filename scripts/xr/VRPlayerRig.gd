@@ -360,18 +360,39 @@ func _initialize_xr_or_desktop() -> void:
 		desktop_crosshair_dot.material_override = MaterialFactory.mat_unshaded(Color(0.28, 0.96, 1.0, 0.75), true)
 		xr_camera.add_child(desktop_crosshair_dot)
 
+# v2.1 quality tiers: scale / foveation / dynamic / MSAA (Viewport.MSAA enum)
+const QUALITY_TIERS := [
+	{"name": "performance", "scale": 1.00, "fov": 3, "dyn": true, "msaa": 1},
+	{"name": "balanced", "scale": 1.25, "fov": 2, "dyn": true, "msaa": 1},
+	{"name": "high", "scale": 1.45, "fov": 2, "dyn": true, "msaa": 2},
+	{"name": "ultra", "scale": 1.60, "fov": 1, "dyn": true, "msaa": 2},
+]
+func _quality_tier() -> Dictionary:
+	var rs := float(GameData.settings.get("render_scale", 1.25))
+	var best: Dictionary = QUALITY_TIERS[1]
+	var best_d := 999.0
+	for t in QUALITY_TIERS:
+		var d := absf(float(t["scale"]) - rs)
+		if d < best_d:
+			best_d = d
+			best = t
+	return best
 func _apply_xr_render_quality() -> void:
 	if xr_interface == null:
 		return
-	var r_scale := clampf(float(GameData.settings.get("render_scale", 1.45)), 1.0, 1.75)
+	var tier := _quality_tier()
+	var r_scale := clampf(float(GameData.settings.get("render_scale", 1.25)), 1.0, 1.75)
 	xr_interface.render_target_size_multiplier = r_scale
 	if "foveation_level" in xr_interface:
-		xr_interface.set("foveation_level", 0)
+		xr_interface.set("foveation_level", int(tier["fov"]))
 	if "foveation_dynamic" in xr_interface:
-		xr_interface.set("foveation_dynamic", false)
+		xr_interface.set("foveation_dynamic", bool(tier["dyn"]))
+	var vp := get_viewport()
+	if vp != null:
+		vp.msaa_3d = int(tier["msaa"]) as Viewport.MSAA
 
 func get_render_scale_label() -> String:
-	var rs := float(GameData.settings.get("render_scale", 1.45))
+	var rs := float(GameData.settings.get("render_scale", 1.25))
 	if rs >= 1.55:
 		return "极致超采 1.60x (2406p)"
 	elif rs >= 1.40:
@@ -382,7 +403,7 @@ func get_render_scale_label() -> String:
 		return "标准省电 1.00x (1504p)"
 
 func cycle_render_scale() -> void:
-	var rs := float(GameData.settings.get("render_scale", 1.45))
+	var rs := float(GameData.settings.get("render_scale", 1.25))
 	var nxt := 1.60 if (rs >= 1.40 and rs < 1.55) else (1.00 if rs >= 1.55 else (1.25 if rs < 1.15 else 1.45))
 	GameData.update_setting("render_scale", nxt)
 	_apply_xr_render_quality()
@@ -920,7 +941,7 @@ func _tick_passive_relic_systems(delta: float) -> void:
 			_tesla_coil_timer = 2.0
 			var shoulder_pos := xr_camera.global_position + Vector3(-0.24, -0.12, 0.0)
 			var intercepted := false
-			for p in get_tree().get_nodes_in_group("enemy_projectiles"):
+			for p in VFXPool.get_active_enemy_bolts():
 				if is_instance_valid(p) and (p as Node3D).global_position.distance_to(shoulder_pos) <= 5.6:
 					var pp := (p as Node3D).global_position
 					VFXPool.spawn_tracer(shoulder_pos, pp, Color(0.25, 0.96, 1.0, 1.0), 0.14)
@@ -929,7 +950,7 @@ func _tick_passive_relic_systems(delta: float) -> void:
 					intercepted = true
 					break
 			if not intercepted:
-				for e in get_tree().get_nodes_in_group("enemies"):
+				for e in GameData.active_enemies.duplicate():
 					if is_instance_valid(e) and e.get("is_dead") != true and (e as Node3D).global_position.distance_to(shoulder_pos) <= 5.6:
 						var ep := (e as Node3D).global_position + Vector3(0, 1.2, 0)
 						VFXPool.spawn_tracer(shoulder_pos, ep, Color(0.25, 0.96, 1.0, 1.0), 0.16)
@@ -950,7 +971,7 @@ func _tick_passive_relic_systems(delta: float) -> void:
 			if GameData.overlord_lightning_accum >= 1.2:
 				GameData.overlord_lightning_accum = 0.0
 				var cam_p := xr_camera.global_position
-				for e in get_tree().get_nodes_in_group("enemies"):
+				for e in GameData.active_enemies.duplicate():
 					if is_instance_valid(e) and e.get("is_dead") != true and (e as Node3D).global_position.distance_to(cam_p) <= 6.2:
 						var ep := (e as Node3D).global_position + Vector3(0, 1.25, 0)
 						VFXPool.spawn_tracer(cam_p + Vector3(0, 0.3, 0), ep, Color(1.0, 0.72, 0.22, 1.0), 0.16)
@@ -969,7 +990,7 @@ func _tick_passive_relic_systems(delta: float) -> void:
 			if is_instance_valid(dn):
 				var dp := dn.global_position + Vector3(0, 1.0, 0)
 				VFXPool.spawn_shockwave(dp, 3.8, Color(0.25, 0.92, 1.0), 0.28)
-				for e in get_tree().get_nodes_in_group("enemies"):
+				for e in GameData.active_enemies.duplicate():
 					if is_instance_valid(e) and e.get("is_dead") != true and (e as Node3D).global_position.distance_to(dp) <= 3.8:
 						if e.has_method("apply_emp_stun"):
 							e.call("apply_emp_stun", 1.8, 35.0)
@@ -1642,10 +1663,10 @@ func _trigger_phoenix_solar_nova() -> void:
 	AudioManager.play_3d("explosion", center, 3.5, 0.05)
 	VFXPool.spawn_shockwave(center, 15.0, Color(1.0, 0.72, 0.18), 0.55)
 	GameData.combat_message.emit("🔥 涅槃力场觉醒 PHOENIX SOLAR NOVA! (3.5s 无敌)", Color(1.0, 0.76, 0.20))
-	for proj in get_tree().get_nodes_in_group("enemy_projectiles"):
+	for proj in VFXPool.get_active_enemy_bolts():
 		if is_instance_valid(proj):
 			proj.queue_free()
-	for enemy in get_tree().get_nodes_in_group("enemies"):
+	for enemy in GameData.active_enemies.duplicate():
 		if is_instance_valid(enemy) and (enemy as Node3D).global_position.distance_to(center) <= 15.5:
 			if enemy.has_method("apply_explosion_damage"):
 				enemy.call("apply_explosion_damage", 280.0, center)
@@ -1658,11 +1679,11 @@ func _trigger_emp_reactive_pulse() -> void:
 	VFXPool.spawn_shockwave(center, 8.5, Color(0.22, 0.82, 1.0), 0.45)
 	GameData.combat_message.emit("⚡ 反应式 EMP 装甲脉冲！全弹幕蒸发！", Color(0.3, 0.88, 1.0))
 
-	for proj in get_tree().get_nodes_in_group("enemy_projectiles"):
+	for proj in VFXPool.get_active_enemy_bolts():
 		if is_instance_valid(proj) and (proj as Node3D).global_position.distance_to(center) <= 8.8:
 			proj.queue_free()
 
-	for enemy in get_tree().get_nodes_in_group("enemies"):
+	for enemy in GameData.active_enemies.duplicate():
 		if is_instance_valid(enemy) and (enemy as Node3D).global_position.distance_to(center) <= 8.5:
 			if enemy.has_method("strip_all_shields"):
 				enemy.call("strip_all_shields")

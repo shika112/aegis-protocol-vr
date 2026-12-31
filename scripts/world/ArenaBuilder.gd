@@ -685,11 +685,26 @@ static func _build_room_box(parent: Node3D, w: float, d: float, h: float, wall_t
 
 	var neon_mat := MaterialFactory.mat_neon(neon_col, 2.2)
 	var beam_mat := MaterialFactory.mat_dark_armor(Color(0.15, 0.18, 0.23))
-	var num_ribs := int(d / 5.5)
-	for i in range(num_ribs):
-		var rz := -d * 0.5 + 3.0 + float(i) * 5.5
-		WeaponMeshBuilder._add_box(parent, Vector3(w, 0.28, 0.36), Vector3(0, h - 0.14, rz), beam_mat)
-		WeaponMeshBuilder._add_box(parent, Vector3(w * 0.62, 0.06, 0.16), Vector3(0, h - 0.30, rz), neon_mat)
+	var num_ribs := maxi(0, int(d / 5.5))
+	if num_ribs > 0:
+		var beam_mm := MultiMesh.new()
+		beam_mm.transform_format = MultiMesh.TRANSFORM_3D
+		beam_mm.mesh = MaterialFactory.shared_unit_box()
+		beam_mm.instance_count = num_ribs
+		var neon_mm := MultiMesh.new()
+		neon_mm.transform_format = MultiMesh.TRANSFORM_3D
+		neon_mm.mesh = MaterialFactory.shared_unit_box()
+		neon_mm.instance_count = num_ribs
+		for i in range(num_ribs):
+			var rz := -d * 0.5 + 3.0 + float(i) * 5.5
+			beam_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(w, 0.28, 0.36)), Vector3(0, h - 0.14, rz)))
+			neon_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(w * 0.62, 0.06, 0.16)), Vector3(0, h - 0.30, rz)))
+		for pair in [[beam_mm, beam_mat], [neon_mm, neon_mat]]:
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = pair[0]
+			mmi.material_override = pair[1]
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(mmi)
 
 	var haz := MaterialFactory.mat_hazard(Vector3(12, 1, 1))
 	WeaponMeshBuilder._add_box(parent, Vector3(w, 0.16, 0.06), Vector3(0, 0.08, -d * 0.5 + 0.03), haz)

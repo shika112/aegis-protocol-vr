@@ -159,10 +159,20 @@ var settings := {
 	"comfort_vignette": true,
 	"laser_sight": true,
 	"difficulty": 1,               # 1: Standard, 2: Veteran, 3: Overkill
-	"render_scale": 1.45,          # 1.45x = Native ~2180x2180 on Pico 4
+	"render_scale": 1.25,          # v2.1 balanced default (was 1.45); foveation on, tiers in VRPlayerRig
 	"player_height_offset": 0.0,
 	"master_volume": 0.9
 }
+
+# v2.1 active-enemy registry
+var active_enemies: Array = []
+func register_enemy(e: Node) -> void:
+	if e != null and not active_enemies.has(e):
+		active_enemies.append(e)
+func unregister_enemy(e: Node) -> void:
+	active_enemies.erase(e)
+func clear_active_enemies() -> void:
+	active_enemies.clear()
 
 # Persistent progression
 var aegis_cores: int = 120

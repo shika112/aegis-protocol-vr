@@ -8,7 +8,7 @@ config/name_localized={
 "zh_CN": "神盾协议：突入"
 }
 config/description="Tactical Roguelite VR First-Person Shooter optimized for PICO 4"
-config/version="2.0.0"
+config/version="2.1.0"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 boot_splash/bg_color=Color(0.043, 0.063, 0.094, 1)
@@ -70,6 +70,6 @@ openxr/target_api_version="1.0.0"
 openxr/reference_space=2
 openxr/environment_blend_mode=0
 openxr/startup_alert=false
-openxr/foveation_level=0
-openxr/foveation_dynamic=false
+openxr/foveation_level=2
+openxr/foveation_dynamic=true
 shaders/enabled=true

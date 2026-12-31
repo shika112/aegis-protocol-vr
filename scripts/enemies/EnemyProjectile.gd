@@ -11,7 +11,11 @@ var damage: float = 14.0
 var life: float = 4.2
 var bolt_color: Color = Color(1.0, 0.28, 0.20)
 var is_reflected: bool = false
+var pooled: bool = false
+var active: bool = false
 var _graze_checked: bool = false
+var _visual_holder: Node3D
+var _mesh_inst: MeshInstance3D
 var _ray_query := PhysicsRayQueryParameters3D.new()
 
 func setup(start_pos: Vector3, dir: Vector3, speed: float, dmg: float, col: Color = Color(1.0, 0.26, 0.18), scale_mult: float = 1.0) -> void:
@@ -25,22 +29,27 @@ func setup(start_pos: Vector3, dir: Vector3, speed: float, dmg: float, col: Colo
 	if _unit_core_mesh == null:
 		_unit_core_mesh = MaterialFactory.make_low_sphere(0.038, 8, 4)
 
-	var visual_holder := Node3D.new()
-	visual_holder.scale = Vector3(scale_mult, scale_mult, scale_mult)
-	add_child(visual_holder)
-
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.mesh = _unit_box_mesh
-	mesh_inst.material_override = MaterialFactory.mat_neon(col, 2.8)
-	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	visual_holder.add_child(mesh_inst)
-
-	var core := MeshInstance3D.new()
-	core.mesh = _unit_core_mesh
-	core.position = Vector3(0, 0, -0.14)
-	core.material_override = MaterialFactory.mat_unshaded(Color(1.0, 0.92, 0.85))
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	visual_holder.add_child(core)
+	if _visual_holder == null:
+		_visual_holder = Node3D.new()
+		add_child(_visual_holder)
+		_mesh_inst = MeshInstance3D.new()
+		_mesh_inst.mesh = _unit_box_mesh
+		_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_visual_holder.add_child(_mesh_inst)
+		var core := MeshInstance3D.new()
+		core.mesh = _unit_core_mesh
+		core.position = Vector3(0, 0, -0.14)
+		core.material_override = MaterialFactory.mat_unshaded(Color(1.0, 0.92, 0.85))
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_visual_holder.add_child(core)
+	_visual_holder.scale = Vector3(scale_mult, scale_mult, scale_mult)
+	_mesh_inst.material_override = MaterialFactory.mat_neon(col, 2.8)
+	life = 4.2
+	is_reflected = false
+	_graze_checked = false
+	active = true
+	visible = true
+	set_physics_process(true)
 
 	_ray_query.collision_mask = (1 << 0) | (1 << 7)
 	_ray_query.collide_with_areas = true
@@ -50,6 +59,16 @@ func setup(start_pos: Vector3, dir: Vector3, speed: float, dmg: float, col: Colo
 	var safe_dir := dir.normalized() if dir.length_squared() > 0.001 else Vector3.FORWARD
 	var up_ref := Vector3.UP if absf(safe_dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
 	look_at_from_position(start_pos, start_pos + safe_dir, up_ref)
+
+func deactivate() -> void:
+	active = false
+	if is_in_group("enemy_projectiles"):
+		remove_from_group("enemy_projectiles")
+	if pooled:
+		visible = false
+		set_physics_process(false)
+	else:
+		queue_free()
 
 func reflect_to_sender(aim_forward: Vector3) -> void:
 	if is_reflected:
@@ -71,7 +90,7 @@ func _physics_process(delta: float) -> void:
 	var dt := delta if is_reflected else (delta * GameData.enemy_time_scale)
 	life -= dt
 	if life <= 0.0:
-		queue_free()
+		deactivate()
 		return
 
 	var prev_pos := global_position
@@ -96,7 +115,7 @@ func _physics_process(delta: float) -> void:
 					rig.call("receive_enemy_damage", damage, prev_pos)
 			else:
 				VFXPool.spawn_impact_sparks(hpos, hit["normal"], bolt_color, 4, 3.8)
-		queue_free()
+		deactivate()
 		return
 
 	# Check Graze Chrono Bullet-Time (#49 uni_graze_chrono) when bolt passes within 0.58m of player head!

@@ -83,7 +83,7 @@ class DestructibleCanister extends StaticBody3D:
 		VFXPool.spawn_shockwave(center, radius, col, 0.38)
 		VFXPool.spawn_impact_sparks(center, Vector3.UP, col, 16, 9.0)
 
-		for enemy in get_tree().get_nodes_in_group("enemies"):
+		for enemy in GameData.active_enemies.duplicate():
 			if not is_instance_valid(enemy) or enemy.get("is_dead") == true:
 				continue
 			var epos := (enemy as Node3D).global_position + Vector3(0, 0.9, 0)

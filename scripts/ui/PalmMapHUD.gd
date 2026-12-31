@@ -143,9 +143,8 @@ static func _draw_2d_segment(parent: Node3D, p1: Vector3, p2: Vector3, thickness
 	if length < 0.002:
 		return
 	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(thickness, length, 0.002)
-	m.mesh = bm
+	m.mesh = MaterialFactory.shared_unit_box()
+	m.scale = Vector3(thickness, length, 0.002)
 	m.position = (p1 + p2) * 0.5
 	m.rotation.z = -atan2(diff.x, diff.y)
 	m.material_override = MaterialFactory.mat_unshaded(col, true, 2)

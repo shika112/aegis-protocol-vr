@@ -620,7 +620,7 @@ func _fire_ballistic_ray(origin: Vector3, dir: Vector3, base_dmg: float, hs_mult
 	if exp_rad > 0.05:
 		var exp_dmg := float(shot_flags.get("explosive_dmg", base_dmg))
 		VFXPool.spawn_shockwave(hit_pos, exp_rad, tracer_col, 0.22)
-		for e in get_tree().get_nodes_in_group("enemies"):
+		for e in GameData.active_enemies.duplicate():
 			if is_instance_valid(e) and e != hit_enemy and e.get("is_dead") != true:
 				if (e as Node3D).global_position.distance_to(hit_pos) <= exp_rad and e.has_method("apply_explosion_damage"):
 					e.call("apply_explosion_damage", exp_dmg, hit_pos)
@@ -756,7 +756,7 @@ func _handle_post_hit_perks(target_enemy: Object, fire_origin: Vector3, hit_pos:
 
 func _chain_arc_from(hit_pos: Vector3, max_targets: int, arc_dmg: float, exclude_obj: Object) -> void:
 	var hit_so_far := 0
-	for n in get_tree().get_nodes_in_group("enemies"):
+	for n in GameData.active_enemies.duplicate():
 		if hit_so_far >= max_targets:
 			break
 		if n == exclude_obj or not is_instance_valid(n) or n.get("is_dead") == true:
@@ -784,7 +784,7 @@ func _try_smart_ricochet(hit_pos: Vector3, hit_normal: Vector3, rico_dmg: float,
 func _find_nearest_enemy(from_pos: Vector3, max_dist: float, exclude_obj: Object) -> Node3D:
 	var best: Node3D = null
 	var best_d := max_dist
-	for n in get_tree().get_nodes_in_group("enemies"):
+	for n in GameData.active_enemies.duplicate():
 		if n == exclude_obj or not is_instance_valid(n) or n.get("is_dead") == true:
 			continue
 		var enemy_node := n as Node3D
@@ -797,7 +797,7 @@ func _find_nearest_enemy(from_pos: Vector3, max_dist: float, exclude_obj: Object
 func _find_cone_enemy_head(origin: Vector3, forward: Vector3, max_angle_deg: float) -> Vector3:
 	var best_pt := Vector3.ZERO
 	var best_cos := cos(deg_to_rad(max_angle_deg))
-	for n in get_tree().get_nodes_in_group("enemies"):
+	for n in GameData.active_enemies.duplicate():
 		if not is_instance_valid(n) or n.get("is_dead") == true:
 			continue
 		var e := n as Node3D
@@ -821,7 +821,7 @@ func _launch_underbarrel_40mm(origin: Vector3, forward: Vector3) -> void:
 	AudioManager.play_3d("grenade_pin", origin, 1.5, 0.1)
 
 func _emit_shotgun_sonic_cone(origin: Vector3, forward: Vector3) -> void:
-	for p in get_tree().get_nodes_in_group("enemy_projectiles"):
+	for p in VFXPool.get_active_enemy_bolts():
 		if not is_instance_valid(p):
 			continue
 		var p3 := p as Node3D
@@ -836,7 +836,7 @@ func _emit_shotgun_sonic_cone(origin: Vector3, forward: Vector3) -> void:
 
 func _apply_gravity_grapple(center: Vector3, radius: float) -> void:
 	VFXPool.spawn_shockwave(center, radius * 0.85, Color(0.65, 0.28, 1.0), 0.24)
-	for e in get_tree().get_nodes_in_group("enemies"):
+	for e in GameData.active_enemies.duplicate():
 		if is_instance_valid(e) and not (e is BossTitanMech) and not e.is_in_group("bosses") and e.get("is_dead") != true:
 			var e3 := e as Node3D
 			var diff := Vector3(center.x - e3.global_position.x, 0.0, center.z - e3.global_position.z)
@@ -873,7 +873,7 @@ func _trigger_smg_thunderstorm_finale(origin: Vector3) -> void:
 	instant_refill_and_chamber()
 	VFXPool.spawn_shockwave(origin, 5.0, Color(0.25, 0.94, 1.0), 0.28)
 	AudioManager.play_3d("explosion", origin, -1.0, 0.2)
-	for e in get_tree().get_nodes_in_group("enemies"):
+	for e in GameData.active_enemies.duplicate():
 		if is_instance_valid(e) and e.get("is_dead") != true and e.has_method("apply_direct_perk_damage"):
 			var ep := (e as Node3D).global_position + Vector3(0, 1.3, 0)
 			VFXPool.spawn_tracer(ep + Vector3(0, 4.5, 0), ep, Color(0.30, 0.96, 1.0, 1.0), 0.20)
@@ -1006,10 +1006,10 @@ func _trigger_reload_perk_buff() -> void:
 		var p := global_position
 		VFXPool.spawn_shockwave(p, 6.5, Color(1.0, 0.35, 0.12), 0.36)
 		AudioManager.play_3d("explosion", p, 0.5, 0.12)
-		for proj in get_tree().get_nodes_in_group("enemy_projectiles"):
+		for proj in VFXPool.get_active_enemy_bolts():
 			if is_instance_valid(proj) and (proj as Node3D).global_position.distance_to(p) <= 6.5:
 				proj.queue_free()
-		for e in get_tree().get_nodes_in_group("enemies"):
+		for e in GameData.active_enemies.duplicate():
 			if is_instance_valid(e) and e.get("is_dead") != true and (e as Node3D).global_position.distance_to(p) <= 6.5:
 				if e.has_method("apply_explosion_damage"):
 					e.call("apply_explosion_damage", 45.0 + float(heat) * 22.0, p)

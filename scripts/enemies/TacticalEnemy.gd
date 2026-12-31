@@ -73,6 +73,7 @@ func setup_enemy(type_id: String, spawn_pos: Vector3, player_ref: Node3D, room_c
 	target_player = player_ref
 	cover_points = room_covers
 	add_to_group("enemies")
+	GameData.register_enemy(self)
 	_strafe_phase = randf() * TAU
 
 	var diff_mult := GameData.get_difficulty_enemy_hp_mult() * hp_scale
@@ -506,7 +507,7 @@ func _tick_medic_drone(delta: float, aim_pos: Vector3, dist: float) -> void:
 	# Find nearest allied combatant within 10m to repair & shield-boost!
 	var ally: TacticalEnemy = null
 	var best_score := -1.0
-	for n in get_tree().get_nodes_in_group("enemies"):
+	for n in GameData.active_enemies.duplicate():
 		if n == self or not (n is TacticalEnemy) or not is_instance_valid(n):
 			continue
 		var te := n as TacticalEnemy
@@ -702,9 +703,7 @@ func _fire_plasma_bolt(aim_target: Vector3, speed: float, dmg: float, col: Color
 	var dir := (aim_target - start_pos).normalized()
 	dir = (dir + Vector3(randf_range(-0.022, 0.022), randf_range(-0.018, 0.018), randf_range(-0.022, 0.022))).normalized()
 
-	var bolt := EnemyProjectile.new()
-	get_parent().add_child(bolt)
-	bolt.setup(start_pos, dir, speed, dmg, col, scale_mult)
+	VFXPool.spawn_enemy_bolt(start_pos, dir, speed, dmg, col, scale_mult)
 	AudioManager.play_3d("enemy_fire", start_pos, -1.0, 0.06)
 
 func _get_target_aim_pos() -> Vector3:
@@ -776,7 +775,7 @@ func _on_shield_shattered(break_pos: Vector3) -> void:
 	# Shotgun Shield Shatter Nova (#17 sg_shield_shatter_nova)
 	if GameData.has_relic("sg_shield_shatter_nova"):
 		VFXPool.spawn_shockwave(break_pos, 5.5, Color(0.25, 0.96, 1.0), 0.35)
-		for e in get_tree().get_nodes_in_group("enemies"):
+		for e in GameData.active_enemies.duplicate():
 			if is_instance_valid(e) and e.get("is_dead") != true and (e as Node3D).global_position.distance_to(break_pos) <= 5.5:
 				if e.has_method("apply_emp_stun"):
 					e.call("apply_emp_stun", 2.0, 165.0)
@@ -879,6 +878,7 @@ func _die(was_headshot: bool) -> void:
 	if is_dead:
 		return
 	is_dead = true
+	GameData.unregister_enemy(self)
 	for m in _active_mortars:
 		if is_instance_valid(m.get("orb")):
 			(m["orb"] as Node3D).queue_free()
@@ -896,7 +896,7 @@ func _die(was_headshot: bool) -> void:
 	# Neuro-Toxin Death Plague Cloud (#31 smg_neuro_toxin)
 	if _neuro_toxin_stacks > 0 and GameData.has_relic("smg_neuro_toxin"):
 		VFXPool.spawn_shockwave(center, 4.5, Color(0.25, 1.0, 0.45), 0.34)
-		for e in get_tree().get_nodes_in_group("enemies"):
+		for e in GameData.active_enemies.duplicate():
 			if e != self and is_instance_valid(e) and e.get("is_dead") != true and (e as Node3D).global_position.distance_to(center) <= 4.5:
 				if e.has_method("add_neuro_toxin"):
 					e.call("add_neuro_toxin", _neuro_toxin_stacks)

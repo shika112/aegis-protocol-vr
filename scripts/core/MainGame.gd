@@ -28,6 +28,11 @@ var _banner_root: Node3D
 var _banner_label: Label3D
 var _banner_timer: float = 0.0
 
+# v2.1 [PERF] logger (debug / --perf-log only)
+var _perf_enabled: bool = OS.is_debug_build() or "--perf-log" in OS.get_cmdline_user_args()
+var _perf_samples: Array[float] = []
+var _perf_timer: float = 0.0
+
 func _ready() -> void:
 	stage_container = Node3D.new()
 	stage_container.name = "StageContainer"
@@ -69,6 +74,7 @@ func show_tactical_banner(text: String, col: Color = Color(0.32, 0.95, 1.0), dur
 	_banner_root.global_position = cam.global_position + fwd * 2.8 + Vector3(0, 0.80, 0)
 
 func _process(delta: float) -> void:
+	_perf_tick(delta)
 	if _banner_timer > 0.0:
 		_banner_timer -= delta
 		if _banner_timer <= 0.0:
@@ -771,10 +777,10 @@ func _on_player_died() -> void:
 		GameData.recalculate_player_max_stats(true)
 		return
 	GameData.finish_run(false)
-	for p in get_tree().get_nodes_in_group("enemy_projectiles"):
+	for p in VFXPool.get_active_enemy_bolts():
 		if is_instance_valid(p):
 			p.queue_free()
-	for e in get_tree().get_nodes_in_group("enemies"):
+	for e in GameData.active_enemies.duplicate():
 		if is_instance_valid(e):
 			e.set_physics_process(false)
 	_show_run_debrief(false)
@@ -818,6 +824,7 @@ func _show_run_debrief(victory: bool) -> void:
 
 func _clear_stage() -> void:
 	VFXPool.clear_all_active()
+	GameData.clear_active_enemies()
 	_hub_refs.clear()
 	_room_refs.clear()
 	debrief_panel = null
@@ -825,3 +832,17 @@ func _clear_stage() -> void:
 	exit_map_table = null
 	for child in stage_container.get_children():
 		child.queue_free()
+
+func _perf_tick(delta: float) -> void:
+	if not _perf_enabled:
+		return
+	_perf_samples.append(delta * 1000.0)
+	_perf_timer += delta
+	if _perf_timer < 2.0 or _perf_samples.is_empty():
+		return
+	_perf_timer = 0.0
+	var sorted := _perf_samples.duplicate()
+	sorted.sort()
+	var n := sorted.size()
+	print("[PERF] frames=%d p50=%.2fms p99=%.2fms max=%.2fms draw_calls=%d" % [n, sorted[n / 2], sorted[mini(n - 1, int(n * 0.99))], sorted[n - 1], int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
+	_perf_samples.clear()

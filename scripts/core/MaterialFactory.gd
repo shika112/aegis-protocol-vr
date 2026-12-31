@@ -4,6 +4,7 @@ extends Node
 var _cache := {}
 var _textures := {}
 var _low_sphere: SphereMesh
+var _unit_box: BoxMesh
 
 func _ready() -> void:
 	_low_sphere = SphereMesh.new()
@@ -15,6 +16,12 @@ func _ready() -> void:
 
 func shared_unit_sphere() -> SphereMesh:
 	return _low_sphere
+
+func shared_unit_box() -> BoxMesh:
+	if _unit_box == null:
+		_unit_box = BoxMesh.new()
+		_unit_box.size = Vector3.ONE
+	return _unit_box
 
 func make_low_sphere(radius: float, segs: int = 8, rings_cnt: int = 4) -> SphereMesh:
 	var key := "sph_%s_%d_%d" % [str(snapped(radius, 0.001)), segs, rings_cnt]

@@ -101,7 +101,7 @@ func _physics_process(delta: float) -> void:
 
 	# Sticky EMP Gel (#35 sd_sticky_emp_gel): magnetically snap onto nearby enemy within 1.4m!
 	if not is_sub_munition and GameData.has_relic("sd_sticky_emp_gel"):
-		for e in get_tree().get_nodes_in_group("enemies"):
+		for e in GameData.active_enemies.duplicate():
 			if is_instance_valid(e) and e.get("is_dead") != true:
 				var e3 := e as Node3D
 				var center := e3.global_position + Vector3(0, 1.1, 0)
@@ -148,7 +148,7 @@ func _detonate(is_thermonuclear_airburst: bool = false) -> void:
 	var strip_shields := (not is_sub_munition) and GameData.has_relic("sd_sticky_emp_gel")
 
 	# Damage all enemies & destructibles in blast radius (bypasses frontal riot shields!)
-	for enemy in get_tree().get_nodes_in_group("enemies"):
+	for enemy in GameData.active_enemies.duplicate():
 		if not is_instance_valid(enemy) or enemy.get("is_dead") == true:
 			continue
 		var e3 := enemy as Node3D

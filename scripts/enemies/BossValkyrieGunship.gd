@@ -46,6 +46,7 @@ func setup_boss(spawn_pos: Vector3, player_ref: Node3D) -> void:
 	_anchor_pos = Vector3(spawn_pos.x, 3.6, spawn_pos.z)
 	global_position = _anchor_pos
 	add_to_group("enemies")
+	GameData.register_enemy(self)
 	add_to_group("bosses")
 	var diff := GameData.get_difficulty_enemy_hp_mult()
 	max_hp = 1620.0 * diff
@@ -262,9 +263,7 @@ func _fire_twin_autocannon(p_head: Vector3) -> void:
 	var muz := visual_root.to_global(Vector3(side_x, -0.18, -2.35))
 	var spread := Vector3(randf_range(-0.05, 0.05), randf_range(-0.04, 0.04), randf_range(-0.05, 0.05))
 	var dir := ((p_head - muz).normalized() + spread).normalized()
-	var bolt := EnemyProjectile.new()
-	get_parent().add_child(bolt)
-	bolt.setup(muz, dir, 18.5, 11.5, Color(0.22, 0.90, 1.0), 1.2)
+	VFXPool.spawn_enemy_bolt(muz, dir, 18.5, 11.5, Color(0.22, 0.90, 1.0), 1.2)
 	AudioManager.play_3d("enemy_fire", muz, 0.0, 0.08)
 
 func _spawn_laser_carpet_strikes(p_head: Vector3) -> void:
@@ -424,6 +423,7 @@ func _die() -> void:
 	if is_dead:
 		return
 	is_dead = true
+	GameData.unregister_enemy(self)
 	for cl in _carpet_lines:
 		if is_instance_valid(cl["node"]):
 			(cl["node"] as Node3D).queue_free()

@@ -69,6 +69,9 @@ var _homing_missiles: Array[Dictionary] = []  # #26 smg_micro_swarm / #09 resona
 var _bounty_coins: Array[Dictionary] = []     # #39 sd_ricochet_coin_shot
 
 var _container: Node3D
+var _bolt_pool: Array = []
+var _missile_node_pool: Array[MeshInstance3D] = []
+var _hazard_root_pool: Array[Node3D] = []
 
 func _ready() -> void:
 	_font = HoloUI.get_font()
@@ -76,6 +79,7 @@ func _ready() -> void:
 	_container.name = "VFXPoolContainer"
 	add_child(_container)
 	_build_pools()
+	_build_bolt_pool()
 
 func _build_pools() -> void:
 	var tracer_mesh := BoxMesh.new()
@@ -392,11 +396,13 @@ func spawn_ground_hazard(kind: String, pos: Vector3, radius: float, duration: fl
 		if is_instance_valid(oldest.get("node")):
 			(oldest["node"] as Node3D).queue_free()
 
-	var root := Node3D.new()
+	var root: Node3D = _hazard_root_pool.pop_back() if not _hazard_root_pool.is_empty() else Node3D.new()
+	if root.get_parent() == null:
+		_container.add_child(root)
+	root.visible = true
 	var ground_p := Vector3(pos.x, 0.03, pos.z)
 	if kind == "singularity":
 		ground_p = pos + Vector3(0, 0.85, 0)
-	_container.add_child(root)
 	root.global_position = ground_p
 
 	var col := Color(1.0, 0.45, 0.12, 0.55)
@@ -456,19 +462,19 @@ func _tick_ground_hazards(delta: float) -> void:
 		if is_instance_valid(node) and kind == "singularity":
 			node.rotate_y(delta * 5.0)
 			# Pull enemies & enemy projectiles into the black hole!
-			for e in get_tree().get_nodes_in_group("enemies"):
+			for e in GameData.active_enemies.duplicate():
 				if is_instance_valid(e) and not (e is BossTitanMech):
 					var e3 := e as Node3D
 					var diff := center - e3.global_position
 					var d := diff.length()
 					if d > 0.4 and d <= rad:
 						e3.global_position += diff.normalized() * (5.2 * delta)
-			for p in get_tree().get_nodes_in_group("enemy_projectiles"):
+			for p in VFXPool.get_active_enemy_bolts():
 				if is_instance_valid(p) and (p as Node3D).global_position.distance_to(center) <= rad:
 					p.queue_free()
 
 		if kind == "orbital_laser":
-			for p in get_tree().get_nodes_in_group("enemy_projectiles"):
+			for p in VFXPool.get_active_enemy_bolts():
 				if is_instance_valid(p):
 					var pp := (p as Node3D).global_position
 					if Vector2(pp.x - center.x, pp.z - center.z).length() <= rad:
@@ -487,7 +493,7 @@ func _tick_ground_hazards(delta: float) -> void:
 						GameData.armor = minf(GameData.max_armor, GameData.armor + dps * 1.6 * dt_step)
 						GameData.stats_changed.emit()
 			else:
-				for e in get_tree().get_nodes_in_group("enemies"):
+				for e in GameData.active_enemies.duplicate():
 					if not is_instance_valid(e) or e.get("is_dead") == true:
 						continue
 					var ep := (e as Node3D).global_position
@@ -503,11 +509,10 @@ func _tick_ground_hazards(delta: float) -> void:
 				# Secondary anti-matter collapse detonation!
 				AudioManager.play_3d("explosion", center, 2.5, 0.05)
 				spawn_shockwave(center, 5.8, Color(0.75, 0.25, 1.0), 0.40)
-				for e in get_tree().get_nodes_in_group("enemies"):
+				for e in GameData.active_enemies.duplicate():
 					if is_instance_valid(e) and (e as Node3D).global_position.distance_to(center) <= 6.2 and e.has_method("apply_explosion_damage"):
 						e.call("apply_explosion_damage", 240.0, center)
-			if is_instance_valid(node):
-				node.queue_free()
+			_recycle_hazard_root(node)
 			_ground_hazards.remove_at(i)
 
 func spawn_claymore_mag(start_pos: Vector3, vel: Vector3) -> void:
@@ -543,7 +548,7 @@ func _tick_claymore_mags(delta: float) -> void:
 			cm["armed_age"] = float(cm["armed_age"]) + delta
 			var detonate := float(cm["armed_age"]) >= 2.2
 			if not detonate:
-				for e in get_tree().get_nodes_in_group("enemies"):
+				for e in GameData.active_enemies.duplicate():
 					if is_instance_valid(e) and (e as Node3D).global_position.distance_to(n.global_position) <= 2.8:
 						detonate = true
 						break
@@ -551,7 +556,7 @@ func _tick_claymore_mags(delta: float) -> void:
 				var p := n.global_position
 				AudioManager.play_3d("explosion", p, 1.5, 0.08)
 				spawn_shockwave(p, 3.6, Color(1.0, 0.36, 0.16), 0.28)
-				for e in get_tree().get_nodes_in_group("enemies"):
+				for e in GameData.active_enemies.duplicate():
 					if is_instance_valid(e) and (e as Node3D).global_position.distance_to(p) <= 3.8 and e.has_method("apply_explosion_damage"):
 						e.call("apply_explosion_damage", 155.0, p)
 				n.queue_free()
@@ -598,7 +603,7 @@ func _tick_holo_turrets(delta: float) -> void:
 					target.call("apply_direct_perk_damage", 14.0, Color(0.28, 0.94, 1.0))
 
 func spawn_homing_micro_missiles(origin: Vector3, count: int, dmg: float, col: Color = Color(0.25, 0.94, 1.0)) -> void:
-	var enemies := get_tree().get_nodes_in_group("enemies")
+	var enemies := GameData.active_enemies.duplicate()
 	if enemies.is_empty():
 		return
 	var mesh := MaterialFactory.make_low_sphere(0.055, 8, 4)
@@ -607,10 +612,12 @@ func spawn_homing_micro_missiles(origin: Vector3, count: int, dmg: float, col: C
 		var target: Node3D = enemies[i % enemies.size()] as Node3D
 		if not is_instance_valid(target):
 			continue
-		var mi := MeshInstance3D.new()
+		var mi: MeshInstance3D = _missile_node_pool.pop_back() if not _missile_node_pool.is_empty() else MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.material_override = mat
-		_container.add_child(mi)
+		mi.visible = true
+		if mi.get_parent() == null:
+			_container.add_child(mi)
 		mi.global_position = origin
 		var side_arc := Vector3(randf_range(-1.8, 1.8), randf_range(1.2, 2.4), randf_range(-1.8, 1.8))
 		_homing_missiles.append({
@@ -635,8 +642,7 @@ func _tick_homing_missiles(delta: float) -> void:
 			spawn_impact_sparks(end_p, Vector3.UP, m["col"], 5, 4.5)
 			if is_instance_valid(tgt) and tgt.has_method("apply_direct_perk_damage"):
 				tgt.call("apply_direct_perk_damage", float(m["dmg"]), m["col"])
-			if is_instance_valid(mi):
-				mi.queue_free()
+			_recycle_missile_node(mi)
 			_homing_missiles.remove_at(i)
 
 func spawn_bounty_coin(start_pos: Vector3, launch_vel: Vector3) -> void:
@@ -683,7 +689,7 @@ func trigger_bounty_coin_ricochet(area_hit: Area3D, base_dmg: float) -> void:
 
 	var prev_pt := coin_pos
 	var hit_count := 0
-	for e in get_tree().get_nodes_in_group("enemies"):
+	for e in GameData.active_enemies.duplicate():
 		if hit_count >= 3:
 			break
 		if not is_instance_valid(e) or e.get("is_dead") == true:
@@ -714,7 +720,7 @@ func _tick_bounty_coins(delta: float) -> void:
 func _find_closest_enemy(from_p: Vector3, max_d: float) -> Node3D:
 	var best: Node3D = null
 	var bd := max_d
-	for e in get_tree().get_nodes_in_group("enemies"):
+	for e in GameData.active_enemies.duplicate():
 		if is_instance_valid(e) and e.get("is_dead") != true:
 			var d := from_p.distance_to((e as Node3D).global_position)
 			if d < bd:
@@ -742,8 +748,57 @@ func clear_all_active() -> void:
 	for hm in _hitmarkers:
 		hm.life = 0.0
 		hm.root.visible = false
-	for arr in [_ground_hazards, _claymore_mags, _holo_turrets, _homing_missiles, _bounty_coins]:
+	for b in _bolt_pool:
+		if is_instance_valid(b) and b.active:
+			b.deactivate()
+	for item in _homing_missiles:
+		_recycle_missile_node(item.get("node"))
+	_homing_missiles.clear()
+	for item in _ground_hazards:
+		_recycle_hazard_root(item.get("node"))
+	_ground_hazards.clear()
+	for arr in [_claymore_mags, _holo_turrets, _bounty_coins]:
 		for item in arr:
 			if is_instance_valid(item.get("node")):
 				(item["node"] as Node3D).queue_free()
 		arr.clear()
+
+func _build_bolt_pool() -> void:
+	for i in range(48):
+		var bolt := EnemyProjectile.new()
+		bolt.pooled = true
+		bolt.visible = false
+		bolt.set_physics_process(false)
+		_container.add_child(bolt)
+		_bolt_pool.append(bolt)
+
+func spawn_enemy_bolt(start_pos: Vector3, dir: Vector3, speed: float, dmg: float, col: Color, scale_mult: float = 1.0) -> Node3D:
+	var bolt: Node3D = null
+	for b in _bolt_pool:
+		if is_instance_valid(b) and not b.active:
+			bolt = b
+			break
+	if bolt == null:
+		bolt = _bolt_pool[0]
+	bolt.setup(start_pos, dir, speed, dmg, col, scale_mult)
+	return bolt
+
+func get_active_enemy_bolts() -> Array:
+	var out: Array = []
+	for b in _bolt_pool:
+		if is_instance_valid(b) and b.active and not b.is_reflected:
+			out.append(b)
+	return out
+
+func _recycle_missile_node(n: Variant) -> void:
+	if is_instance_valid(n):
+		(n as MeshInstance3D).visible = false
+		_missile_node_pool.append(n)
+
+func _recycle_hazard_root(n: Variant) -> void:
+	if is_instance_valid(n):
+		var root := n as Node3D
+		for c in root.get_children():
+			c.queue_free()
+		root.visible = false
+		_hazard_root_pool.append(root)
